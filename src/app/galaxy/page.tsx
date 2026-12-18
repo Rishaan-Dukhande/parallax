@@ -4,6 +4,7 @@ import { useRouter, useSearchParams } from 'next/navigation'
 import Sidebar from '@/components/layout/Sidebar'
 import TopBar from '@/components/layout/TopBar'
 import { UNIT_CONSTELLATIONS } from '@/lib/constellations'
+import { hasExplorer } from '@/lib/explorers'
 import UnitArrivalCutscene from '@/components/galaxy/UnitArrivalCutscene'
 
 // ─────────────────────────────────────────────
@@ -797,7 +798,11 @@ function GalaxyPageInner() {
                         onClick={(e) => {
                           e.stopPropagation()
                           if (effectiveState !== 'locked') {
-                            setSelectedSubUnit(sub.id === selectedSubUnit ? null : sub.id)
+                            if (hasExplorer(sub.id)) {
+                              router.push(`/explore/${zoomedUnit}/${sub.id}`)
+                            } else {
+                              setSelectedSubUnit(sub.id === selectedSubUnit ? null : sub.id)
+                            }
                           }
                         }}
                       >
@@ -1022,10 +1027,10 @@ function GalaxyPageInner() {
                     <div>
                       <div style={{ fontSize: 10, color: 'var(--text-muted)', fontFamily: 'JetBrains Mono, monospace', letterSpacing: 1, marginBottom: 6 }}>YOUR MASTERY SCORE</div>
                       <div style={{ height: 4, width: 160, background: 'var(--border)', borderRadius: 2 }}>
-                        <div style={{ height: '100%', width: '67%', background: 'linear-gradient(90deg, var(--cyan), var(--purple))', borderRadius: 2, boxShadow: '0 0 6px var(--cyan-glow)' }} />
+                        <div style={{ height: '100%', width: `${Math.round(((activeSubUnitVisual?.stars ?? 0) / 3) * 100)}%`, background: 'linear-gradient(90deg, var(--cyan), var(--purple))', borderRadius: 2, boxShadow: '0 0 6px var(--cyan-glow)' }} />
                       </div>
                     </div>
-                    <div style={{ fontSize: 22, fontWeight: 900, color: 'var(--cyan)', fontFamily: 'JetBrains Mono, monospace' }}>67</div>
+                    <div style={{ fontSize: 22, fontWeight: 900, color: 'var(--cyan)', fontFamily: 'JetBrains Mono, monospace' }}>{Math.round(((activeSubUnitVisual?.stars ?? 0) / 3) * 100)}</div>
                   </div>
                   <button
                     onClick={() => router.push(`/learn/${zoomedUnit}/${activeSubUnit.id}`)}
