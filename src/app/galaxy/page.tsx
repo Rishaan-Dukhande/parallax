@@ -4,7 +4,8 @@ import { useRouter, useSearchParams } from 'next/navigation'
 import Sidebar from '@/components/layout/Sidebar'
 import TopBar from '@/components/layout/TopBar'
 import { UNIT_CONSTELLATIONS } from '@/lib/constellations'
-import { hasExplorer } from '@/lib/explorers'
+import { hasExplorer, EXPLORERS } from '@/lib/explorers'
+import LessonPlanet from '@/components/galaxy/LessonPlanet'
 import UnitArrivalCutscene from '@/components/galaxy/UnitArrivalCutscene'
 
 // ─────────────────────────────────────────────
@@ -285,7 +286,7 @@ function GalaxyPageInner() {
   const router = useRouter()
   const svgRef = useRef<SVGSVGElement>(null)
 
-  const [selectedUnit, setSelectedUnit] = useState<number | null>(null)
+  const [hoveredUnit, setHoveredUnit] = useState<number | null>(null)
   const [selectedSubUnit, setSelectedSubUnit] = useState<number | null>(null)
   const [zoomedUnit, setZoomedUnit] = useState<number | null>(null)
   const [isZooming, setIsZooming] = useState(false)
@@ -391,7 +392,7 @@ function GalaxyPageInner() {
     setIsZooming(true)
     setTimeout(() => {
       setZoomedUnit(enterId)
-      setSelectedUnit(null)
+      setHoveredUnit(null)
       setSelectedSubUnit(null)
       setIsZooming(false)
       setPan({ x: -10, y: -10 })
@@ -400,11 +401,18 @@ function GalaxyPageInner() {
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
-  const activeUnit = UNITS.find(u => u.id === selectedUnit)
+  const activeUnit = UNITS.find(u => u.id === hoveredUnit)
   const zoomedUnitData = UNITS.find(u => u.id === zoomedUnit)
   const activeSubUnit = zoomedUnitData?.subUnits.find(s => s.id === selectedSubUnit)
   const activeSubUnitVisual = activeSubUnit
     ? getLessonVisualState(activeSubUnit.id, userStars, activeSubUnit.state)
+    : null
+
+  // lesson_attempts only stores stars (0–3); no per-lesson score/percentage column exists.
+  // user_progress.mastery_score is a single global value, not per-lesson.
+  // Key absent → never attempted → show "—". Key present (even 0) → show stars/3 %.
+  const lessonMasteryPct: number | null = activeSubUnit
+    ? (activeSubUnit.id in userStars ? Math.round((userStars[activeSubUnit.id] / 3) * 100) : null)
     : null
 
   // Derive unit-level done/active/locked from real lesson stars + boss completion
@@ -457,7 +465,7 @@ function GalaxyPageInner() {
     setIsZooming(true)
     setTimeout(() => {
       setZoomedUnit(unit.id)
-      setSelectedUnit(null)
+      setHoveredUnit(null)
       setSelectedSubUnit(null)
       setIsZooming(false)
       setPan({ x: -10, y: -10 })
@@ -469,7 +477,7 @@ function GalaxyPageInner() {
     setShowBossAnimation(false)
     setTimeout(() => {
       setZoomedUnit(null)
-      setSelectedUnit(null)
+      setHoveredUnit(null)
       setSelectedSubUnit(null)
       setIsZooming(false)
     }, 800)
@@ -632,17 +640,19 @@ function GalaxyPageInner() {
                   {UNITS.map(unit => {
                     const dynState = getUnitDynState(unit.id)
                     const isNewlyUnlocked = newlyUnlockedUnits.has(unit.id)
-                    const isSelected = selectedUnit === unit.id
+                    const isHovered = hoveredUnit === unit.id
                     const color = isNewlyUnlocked ? '#00FF88' : stateColor(dynState)
                     return (
                       <g key={unit.id}
                         style={{ cursor: dynState === 'locked' ? 'default' : 'pointer' }}
+                        onMouseEnter={() => setHoveredUnit(unit.id)}
+                        onMouseLeave={() => setHoveredUnit(null)}
                         onClick={(e) => {
                           e.stopPropagation()
-                          if (dynState !== 'locked') setSelectedUnit(unit.id === selectedUnit ? null : unit.id)
+                          if (dynState !== 'locked') handleEnterUnit(unit)
                         }}
                       >
-                        {isSelected && unit.unlocks.map(uid => {
+                        {isHovered && unit.unlocks.map(uid => {
                           const target = UNITS.find(u => u.id === uid)
                           if (!target) return null
                           return (
@@ -653,15 +663,15 @@ function GalaxyPageInner() {
                             />
                           )
                         })}
-                        {(isSelected || dynState === 'active' || isNewlyUnlocked) && (
-                          <circle cx={unit.x} cy={unit.y} r={isSelected ? 8 : 7}
+                        {(isHovered || dynState === 'active' || isNewlyUnlocked) && (
+                          <circle cx={unit.x} cy={unit.y} r={isHovered ? 8 : 7}
                             fill="none" stroke={color} strokeWidth="0.5" strokeOpacity="0.3"
                             style={{ animation: isNewlyUnlocked ? 'unlock-glow 1s ease-in-out 4' : 'pulse-glow 2s ease-in-out infinite' }}
                           />
                         )}
                         <circle cx={unit.x} cy={unit.y} r={5.5}
                           fill={dynState === 'locked' ? '#0F1120' : `${color}22`}
-                          stroke={color} strokeWidth={isSelected ? 1 : 0.5}
+                          stroke={color} strokeWidth={isHovered ? 1 : 0.5}
                           filter={dynState !== 'locked' ? 'url(#glow-cyan)' : undefined}
                         />
                         <text x={unit.x} y={unit.y + 1}
@@ -806,6 +816,7 @@ function GalaxyPageInner() {
                           }
                         }}
                       >
+                        {/* Transparent hit-area — keeps click target large; unchanged. */}
                         <circle
                           cx={pos.x}
                           cy={pos.y}
@@ -813,58 +824,19 @@ function GalaxyPageInner() {
                           fill="transparent"
                           stroke="none"
                         />
-                        {/* Glow ring */}
-                        {(isSelected || effectiveState === 'active') && (
-                          <circle cx={pos.x} cy={pos.y} r={nodeRadius + 3}
-                            fill="none" stroke={color} strokeWidth="0.5" strokeOpacity="0.3"
-                            style={{ animation: 'pulse-glow 2s ease-in-out infinite' }}
-                          />
-                        )}
-
-                        {/* Node circle */}
-                        <circle cx={pos.x} cy={pos.y} r={nodeRadius}
-                          fill={effectiveState === 'locked' ? '#0F1120' : `${color}22`}
-                          stroke={color}
-                          strokeWidth={isSelected ? 1 : isCenter ? 0.8 : 0.5}
-                          strokeDasharray={isIntermediate ? '1 0.5' : 'none'}
-                          filter={effectiveState !== 'locked' ? 'url(#glow-cyan)' : undefined}
+                        <LessonPlanet
+                          cx={pos.x}
+                          cy={pos.y}
+                          r={nodeRadius}
+                          color={color}
+                          state={effectiveState}
+                          stars={realStars}
+                          index={index}
+                          lessonName={sub.name}
+                          isIntermediate={isIntermediate}
+                          isCenter={isCenter}
+                          emblem={EXPLORERS[sub.id]?.emblem}
                         />
-
-                        {/* Center node has a special ring */}
-                        {isCenter && effectiveState !== 'locked' && (
-                          <circle cx={pos.x} cy={pos.y} r={nodeRadius + 1.5}
-                            fill="none" stroke={color}
-                            strokeWidth="0.3" strokeOpacity="0.4"
-                          />
-                        )}
-
-                        {/* Icon */}
-                        <text x={pos.x} y={pos.y + 1}
-                          textAnchor="middle" dominantBaseline="middle"
-                          fontSize={isCenter ? 4 : 3}
-                          fill={color} fontWeight="bold"
-                        >
-                          {effectiveState === 'done' ? '✓' : effectiveState === 'newly-unlocked' ? '🔓' : effectiveState === 'active' ? '⚡' : isIntermediate ? '↗' : '🔒'}
-                        </text>
-
-                        {/* Label — pushed further out for outer nodes */}
-                        <text
-                          x={pos.x}
-                          y={pos.y + nodeRadius + (isCenter ? 4 : 3) + 2}
-                          textAnchor="middle" fontSize="2.6"
-                          fill={effectiveState === 'locked' ? '#3D4266' : '#E8EEFF'}
-                          fontFamily="JetBrains Mono, monospace"
-                        >
-                          {sub.name}
-                        </text>
-
-                        {/* Type tag for intermediate */}
-                        {isIntermediate && effectiveState !== 'locked' && (
-                          <text x={pos.x} y={pos.y + nodeRadius + 8}
-                            textAnchor="middle" fontSize="2"
-                            fill={color} fontFamily="JetBrains Mono, monospace"
-                          >[ BRIDGE ]</text>
-                        )}
                       </g>
                     )
                   })}
@@ -1027,10 +999,10 @@ function GalaxyPageInner() {
                     <div>
                       <div style={{ fontSize: 10, color: 'var(--text-muted)', fontFamily: 'JetBrains Mono, monospace', letterSpacing: 1, marginBottom: 6 }}>YOUR MASTERY SCORE</div>
                       <div style={{ height: 4, width: 160, background: 'var(--border)', borderRadius: 2 }}>
-                        <div style={{ height: '100%', width: `${Math.round(((activeSubUnitVisual?.stars ?? 0) / 3) * 100)}%`, background: 'linear-gradient(90deg, var(--cyan), var(--purple))', borderRadius: 2, boxShadow: '0 0 6px var(--cyan-glow)' }} />
+                        <div style={{ height: '100%', width: `${lessonMasteryPct ?? 0}%`, background: 'linear-gradient(90deg, var(--cyan), var(--purple))', borderRadius: 2, boxShadow: '0 0 6px var(--cyan-glow)' }} />
                       </div>
                     </div>
-                    <div style={{ fontSize: 22, fontWeight: 900, color: 'var(--cyan)', fontFamily: 'JetBrains Mono, monospace' }}>{Math.round(((activeSubUnitVisual?.stars ?? 0) / 3) * 100)}</div>
+                    <div style={{ fontSize: 22, fontWeight: 900, color: 'var(--cyan)', fontFamily: 'JetBrains Mono, monospace' }}>{lessonMasteryPct !== null ? lessonMasteryPct : '—'}</div>
                   </div>
                   <button
                     onClick={() => router.push(`/learn/${zoomedUnit}/${activeSubUnit.id}`)}

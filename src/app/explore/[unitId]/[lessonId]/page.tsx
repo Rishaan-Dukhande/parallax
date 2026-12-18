@@ -4,6 +4,7 @@ import { useParams, useRouter } from 'next/navigation'
 import Sidebar from '@/components/layout/Sidebar'
 import TopBar from '@/components/layout/TopBar'
 import { EXPLORERS, UNIT_NAMES, hasExplorer } from '@/lib/explorers'
+import ProjectileSim from '@/components/explore/ProjectileSim'
 
 async function fetchUserStars(): Promise<Record<number, number>> {
   try {
@@ -80,28 +81,38 @@ export default function ExplorePage() {
               border: '1px solid var(--border)',
               borderRadius: 8,
               display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center',
               flexDirection: 'column',
-              gap: 12,
             }}>
-              <div style={{ fontSize: 48, opacity: 0.3 }}>🔭</div>
-              <div style={{
-                fontSize: 11,
-                fontFamily: 'JetBrains Mono, monospace',
-                color: 'var(--text-muted)',
-                letterSpacing: 2,
-                textTransform: 'uppercase',
-              }}>
-                Model: {explorer.model}
-              </div>
-              <div style={{
-                fontSize: 10,
-                color: 'var(--border-hi)',
-                fontFamily: 'JetBrains Mono, monospace',
-              }}>
-                Interactive simulation coming soon
-              </div>
+              {explorer.model === 'projectile' ? (
+                <ProjectileSim />
+              ) : (
+                <div style={{
+                  flex: 1,
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  flexDirection: 'column',
+                  gap: 12,
+                }}>
+                  <div style={{ fontSize: 48, opacity: 0.3 }}>🔭</div>
+                  <div style={{
+                    fontSize: 11,
+                    fontFamily: 'JetBrains Mono, monospace',
+                    color: 'var(--text-muted)',
+                    letterSpacing: 2,
+                    textTransform: 'uppercase',
+                  }}>
+                    Model: {explorer.model}
+                  </div>
+                  <div style={{
+                    fontSize: 10,
+                    color: 'var(--border-hi)',
+                    fontFamily: 'JetBrains Mono, monospace',
+                  }}>
+                    Interactive simulation coming soon
+                  </div>
+                </div>
+              )}
             </div>
 
             {/* Side panel */}
