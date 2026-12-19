@@ -74,6 +74,35 @@ html, body {
   --border-hi: #252847;
   --sidebar-width: 220px;
   --transition: all 0.2s ease;
+  /* Lab accent palette */
+  --lab-blue: #3B82F6;
+  --lab-coral: #FF6B4A;
+  --lab-violet: #7C3AED;
+  --lab-teal: #14B8A6;
+  --lab-amber: #F59E0B;
+}
+
+/* ── Lab theme (explore page) ── */
+.theme-lab {
+  --bg-base: #F6F8FC;
+  --bg-sidebar: #F6F8FC;
+  --bg-surface: #FFFFFF;
+  --bg-surface-hi: #F6F8FC;
+  --bg-card: #FFFFFF;
+  --cyan: #3B82F6;
+  --cyan-dim: rgba(59, 130, 246, 0.12);
+  --cyan-glow: rgba(59, 130, 246, 0.35);
+  --text-primary: #1E293B;
+  --text-secondary: #475569;
+  --text-muted: #94A3B8;
+  --border: #E3E8F0;
+  --border-hi: #CBD5E1;
+  font-family: system-ui, 'DM Sans', sans-serif;
+}
+
+.theme-lab .glass-card {
+  border-radius: 12px;
+  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.08);
 }
 
 .hamburger-btn { display: none; }

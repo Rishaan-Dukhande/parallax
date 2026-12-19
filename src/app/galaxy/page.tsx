@@ -7,6 +7,7 @@ import { UNIT_CONSTELLATIONS } from '@/lib/constellations'
 import { hasExplorer, EXPLORERS } from '@/lib/explorers'
 import LessonPlanet from '@/components/galaxy/LessonPlanet'
 import UnitArrivalCutscene from '@/components/galaxy/UnitArrivalCutscene'
+import StarField from '@/components/galaxy/StarField'
 
 // ─────────────────────────────────────────────
 // SPIRAL MATH — outer galaxy layout
@@ -512,7 +513,7 @@ function GalaxyPageInner() {
           {/* ── LEFT: STAR MAP CANVAS ── */}
           <div style={{
             position: 'relative', overflow: 'hidden',
-            background: 'radial-gradient(ellipse at 50% 50%, #0D0A2A 0%, #07080F 100%)',
+            background: 'linear-gradient(to bottom, #0B1026 0%, #1A1F4D 100%)',
             borderRight: '1px solid var(--border)',
             cursor: isDragging ? 'grabbing' : 'grab',
           }}
@@ -521,6 +522,9 @@ function GalaxyPageInner() {
             onMouseUp={handleMouseUp}
             onMouseLeave={handleMouseUp}
           >
+
+            {/* Star field background — rendered at z=0 behind everything */}
+            <StarField />
 
             {/* Back button */}
             {zoomedUnit && (
@@ -541,21 +545,6 @@ function GalaxyPageInner() {
             }}>
               DRAG TO EXPLORE
             </div>
-
-            {/* Twinkling stars */}
-            {Array.from({ length: 60 }).map((_, i) => (
-              <div key={i} style={{
-                position: 'absolute',
-                left: `${(i * 37 + 11) % 100}%`,
-                top: `${(i * 53 + 7) % 100}%`,
-                width: i % 5 === 0 ? 2 : 1, height: i % 5 === 0 ? 2 : 1,
-                borderRadius: '50%', background: 'white',
-                opacity: 0.08 + (i % 5) * 0.04,
-                animation: `twinkle ${2 + (i % 3)}s ease-in-out infinite`,
-                animationDelay: `${(i % 4) * 0.5}s`,
-                pointerEvents: 'none',
-              }} />
-            ))}
 
             {/* Boss appearing animation overlay */}
             {showBossAnimation && (

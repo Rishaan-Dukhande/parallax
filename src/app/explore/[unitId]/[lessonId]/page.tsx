@@ -54,7 +54,7 @@ export default function ExplorePage() {
       <main style={{ marginLeft: 'var(--sidebar-width)', flex: 1, display: 'flex', flexDirection: 'column' }}>
         <TopBar title="EXPLORER" activeTab="Velocity" />
 
-        <div style={{ flex: 1, display: 'flex', flexDirection: 'column', padding: '24px 28px', gap: 20 }}>
+        <div className="theme-lab" style={{ flex: 1, display: 'flex', flexDirection: 'column', padding: '24px 28px', gap: 20, background: 'var(--bg-base)' }}>
 
           {/* Breadcrumb */}
           <div style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 11, fontFamily: 'JetBrains Mono, monospace', color: 'var(--text-muted)', flexWrap: 'wrap' }}>
@@ -85,7 +85,8 @@ export default function ExplorePage() {
               minHeight: 400,
               background: 'var(--bg-surface)',
               border: '1px solid var(--border)',
-              borderRadius: 8,
+              borderRadius: 12,
+              boxShadow: '0 1px 3px rgba(15,23,42,0.08)',
               display: 'flex',
               flexDirection: 'column',
             }}>

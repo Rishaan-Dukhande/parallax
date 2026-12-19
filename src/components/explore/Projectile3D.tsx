@@ -23,7 +23,7 @@ declare module '@react-three/fiber' {
 // Fixed framing: camera never auto-zooms to fit the trajectory.
 const CAM_POS: [number, number, number] = [60, 50, 110]
 const CAM_TARGET = new THREE.Vector3(60, 8, 0)
-const SCENE_BG = new THREE.Color('#07080F')
+const SCENE_BG = new THREE.Color('#EAF3FF')
 
 const VSCALE = 3        // world-units per m/s — barrel length encodes v0
 const ARROW_SCALE = 0.35 // world-units per m/s for velocity arrows
@@ -36,12 +36,12 @@ interface GhostShot { id: number; params: ProjectileParams }
 
 // ── Ground, grid, distance labels ──────────────────────────────────────────
 
-function Ground() {
+function Ground({ enableShadows }: { enableShadows: boolean }) {
   return (
     <group>
-      <mesh rotation={[-Math.PI / 2, 0, 0]} position={[60, -0.002, 0]}>
+      <mesh rotation={[-Math.PI / 2, 0, 0]} position={[60, -0.002, 0]} receiveShadow={enableShadows}>
         <planeGeometry args={[220, 60]} />
-        <meshStandardMaterial color="#0D0E1A" />
+        <meshStandardMaterial color="#EEF3EC" />
       </mesh>
       {/*
         Grid shader swaps y↔z internally (position.xzy) so the mesh lies flat
@@ -51,10 +51,10 @@ function Ground() {
         position={[60, 0, 0]}
         args={[220, 60]}
         cellSize={1}
-        cellColor="#1A1D35"
+        cellColor="#D5DDD3"
         cellThickness={0.6}
         sectionSize={10}
-        sectionColor="#252847"
+        sectionColor="#B8C4B5"
         sectionThickness={1.2}
         fadeDistance={160}
         fadeStrength={1}
@@ -65,7 +65,7 @@ function Ground() {
           position={[x, 0.05, 4]}
           rotation={[-Math.PI / 2, 0, 0]}
           fontSize={1.2}
-          color="#3D4266"
+          color="#64748B"
           anchorX="center"
           anchorY="middle"
         >
@@ -81,7 +81,7 @@ function Ground() {
 // CylinderGeometry points along +Y; rotating by (θ−π/2) around Z aligns it
 // with the launch direction (cosθ, sinθ, 0).
 
-function Cannon({ params }: { params: ProjectileParams }) {
+function Cannon({ params, enableShadows }: { params: ProjectileParams; enableShadows: boolean }) {
   const θ = params.angleDeg * (Math.PI / 180)
   const L = Math.max(1.5, params.v0 / VSCALE)
   const R = 0.2
@@ -94,18 +94,18 @@ function Cannon({ params }: { params: ProjectileParams }) {
   return (
     <group>
       {params.h0 > 0.1 && (
-        <mesh position={[0, params.h0 / 2, 0]}>
+        <mesh position={[0, params.h0 / 2, 0]} castShadow={enableShadows}>
           <boxGeometry args={[1, params.h0, 1]} />
-          <meshStandardMaterial color="#161830" />
+          <meshStandardMaterial color="#CBD5E1" />
         </mesh>
       )}
-      <mesh position={[0, params.h0 + 0.2, 0]}>
+      <mesh position={[0, params.h0 + 0.2, 0]} castShadow={enableShadows}>
         <boxGeometry args={[1.2, 0.4, 1.2]} />
-        <meshStandardMaterial color="#252847" />
+        <meshStandardMaterial color="#94A3B8" />
       </mesh>
-      <mesh position={barrelPos} rotation={[0, 0, θ - Math.PI / 2]}>
+      <mesh position={barrelPos} rotation={[0, 0, θ - Math.PI / 2]} castShadow={enableShadows}>
         <cylinderGeometry args={[R, R * 1.3, L, 8]} />
-        <meshStandardMaterial color="#3D4266" />
+        <meshStandardMaterial color="#334155" />
       </mesh>
     </group>
   )
@@ -138,6 +138,10 @@ function DragHandle({ params, paramsRef, setParams, orbitRef, onDragStart }: Dra
     0,
   ]
 
+  // Track active drag cleanup so unmounting mid-drag removes window listeners.
+  const activeCleanupRef = useRef<(() => void) | null>(null)
+  useEffect(() => () => { activeCleanupRef.current?.() }, [])
+
   const startDrag = useCallback((e: ThreeEvent<PointerEvent>) => {
     e.stopPropagation()
     if (orbitRef.current) orbitRef.current.enabled = false
@@ -167,16 +171,21 @@ function DragHandle({ params, paramsRef, setParams, orbitRef, onDragStart }: Dra
       if (orbitRef.current) orbitRef.current.enabled = true
       window.removeEventListener('pointermove', onMove)
       window.removeEventListener('pointerup',   onUp)
+      activeCleanupRef.current = null
     }
 
     window.addEventListener('pointermove', onMove)
     window.addEventListener('pointerup',   onUp)
+    activeCleanupRef.current = () => {
+      window.removeEventListener('pointermove', onMove)
+      window.removeEventListener('pointerup', onUp)
+    }
   }, [camera, gl, raycaster, plane, hitPt, ndc, orbitRef, paramsRef, setParams, onDragStart])
 
   return (
     <mesh position={handlePos} onPointerDown={startDrag}>
       <sphereGeometry args={[0.45, 12, 8]} />
-      <meshStandardMaterial color="#00F0FF" emissive="#00F0FF" emissiveIntensity={0.6} />
+      <meshStandardMaterial color="#7C3AED" emissive="#7C3AED" emissiveIntensity={0.4} />
     </mesh>
   )
 }
@@ -191,7 +200,7 @@ function TrajectoryArc({ params }: { params: ProjectileParams }) {
   return (
     <Line
       points={pts}
-      color="#00F0FF"
+      color="#7C3AED"
       lineWidth={1.5}
       dashed
       dashSize={1.5}
@@ -220,9 +229,9 @@ function GhostArcs({ ghosts }: { ghosts: GhostShot[] }) {
           <group key={g.id}>
             <Line
               points={pts}
-              color="#00F0FF"
+              color="#14B8A6"
               lineWidth={1}
-              opacity={0.2}
+              opacity={0.4}
               transparent
               dashed
               dashSize={1}
@@ -231,7 +240,7 @@ function GhostArcs({ ghosts }: { ghosts: GhostShot[] }) {
             <Text
               position={[apex.x, apex.y + 2, 0]}
               fontSize={1}
-              color="#3D4266"
+              color="#475569"
               anchorX="center"
               anchorY="bottom"
             >
@@ -245,7 +254,7 @@ function GhostArcs({ ghosts }: { ghosts: GhostShot[] }) {
 }
 
 // ── Velocity arrows (shown while paused) ───────────────────────────────────
-// vx arrow = blue (horizontal), vy arrow = red (vertical).
+// vx arrow = blue (horizontal), vy arrow = coral (vertical).
 // ConeGeometry tip is at +Y/2; we offset the mesh so the tip lands exactly
 // at the arrow endpoint.
 
@@ -275,20 +284,38 @@ function VelocityArrows({ readout }: { readout: Readout }) {
     <group>
       {Math.abs(vxLen) > 0.1 && (
         <>
-          <Line points={[origin, vxEnd]} color="#4488FF" lineWidth={2} />
+          <Line points={[origin, vxEnd]} color="#3B82F6" lineWidth={2} />
           <mesh position={vxConePos} rotation={vxConeRot}>
             <coneGeometry args={[R, H, 7]} />
-            <meshBasicMaterial color="#4488FF" />
+            <meshBasicMaterial color="#3B82F6" />
           </mesh>
+          <Text
+            position={[vxEnd[0] + vxSign * 0.8, y, 0]}
+            fontSize={0.8}
+            color="#475569"
+            anchorX={vx >= 0 ? 'left' : 'right'}
+            anchorY="middle"
+          >
+            vx
+          </Text>
         </>
       )}
       {Math.abs(vyLen) > 0.1 && (
         <>
-          <Line points={[origin, vyEnd]} color="#FF4444" lineWidth={2} />
+          <Line points={[origin, vyEnd]} color="#FF6B4A" lineWidth={2} />
           <mesh position={vyConePos} rotation={vyConeRot}>
             <coneGeometry args={[R, H, 7]} />
-            <meshBasicMaterial color="#FF4444" />
+            <meshBasicMaterial color="#FF6B4A" />
           </mesh>
+          <Text
+            position={[x - 0.8, vyEnd[1] + vySign * 0.8, 0]}
+            fontSize={0.8}
+            color="#475569"
+            anchorX="right"
+            anchorY="middle"
+          >
+            vy
+          </Text>
         </>
       )}
     </group>
@@ -307,6 +334,7 @@ interface SceneProps {
   setReadout: (r: Readout | null) => void
   onLand: (p: ProjectileParams) => void
   launchRequestRef: React.MutableRefObject<number>
+  enableShadows: boolean
 }
 
 function Scene({
@@ -316,14 +344,22 @@ function Scene({
   readout, setReadout,
   onLand,
   launchRequestRef,
+  enableShadows,
 }: SceneProps) {
   const orbitRef = useRef<OrbitControlsImpl>(null)
+  const { scene } = useThree()
 
   // Mirror props to refs so useFrame always reads latest without stale closures.
   const paramsRef    = useRef(params)
   const statusRef    = useRef(simStatus)
   useEffect(() => { paramsRef.current = params  }, [params])
   useEffect(() => { statusRef.current = simStatus }, [simStatus])
+
+  // Sky-blue fog so the grid fades into the horizon.
+  useEffect(() => {
+    scene.fog = new THREE.Fog('#EAF3FF', 120, 400)
+    return () => { scene.fog = null }
+  }, [scene])
 
   // Animation state (all refs — no React setState inside useFrame)
   const tRef          = useRef(0)
@@ -340,14 +376,24 @@ function Scene({
   // Persistent THREE.Line object so we never re-create geometry
   const trailMat = useMemo(
     () => new THREE.LineBasicMaterial({
-      color: new THREE.Color('#FF8844'),
+      color: new THREE.Color('#FF6B4A'),
       transparent: true,
       opacity: 0.65,
-      blending: THREE.AdditiveBlending,
       depthWrite: false,
     }),
     [],
   )
+
+  // Directional light ref — configure shadow camera once on mount.
+  const dirLightRef = useRef<THREE.DirectionalLight>(null)
+  useEffect(() => {
+    if (!dirLightRef.current) return
+    const s = dirLightRef.current.shadow
+    s.mapSize.set(1024, 1024)
+    const cam = s.camera as THREE.OrthographicCamera
+    cam.left = -50; cam.right = 200; cam.top = 100; cam.bottom = -20; cam.far = 500
+    cam.updateProjectionMatrix()
+  }, [])
 
   useFrame((_, delta) => {
     // ── detect new launch request ───────────────────────────────────────────
@@ -420,8 +466,13 @@ function Scene({
 
   return (
     <>
-      <ambientLight intensity={0.4} />
-      <directionalLight position={[80, 60, 40]} intensity={1.2} />
+      <ambientLight intensity={0.8} />
+      <directionalLight
+        ref={dirLightRef}
+        position={[80, 60, 40]}
+        intensity={1.2}
+        castShadow={enableShadows}
+      />
       <OrbitControls
         ref={orbitRef}
         target={CAM_TARGET}
@@ -432,8 +483,8 @@ function Scene({
         enablePan={false}
       />
 
-      <Ground />
-      <Cannon params={params} />
+      <Ground enableShadows={enableShadows} />
+      <Cannon params={params} enableShadows={enableShadows} />
       <DragHandle
         params={params}
         paramsRef={paramsRef}
@@ -445,12 +496,12 @@ function Scene({
       <GhostArcs ghosts={ghosts} />
 
       {/* Ball — position driven by useFrame, never by React state */}
-      <mesh ref={ballRef} visible={false} onPointerDown={handleBallClick}>
+      <mesh ref={ballRef} visible={false} onPointerDown={handleBallClick} castShadow={enableShadows}>
         <sphereGeometry args={[0.55, 16, 12]} />
         <meshStandardMaterial
-          color="#FF6B2B"
-          emissive="#FF6B2B"
-          emissiveIntensity={0.9}
+          color="#FF6B4A"
+          emissive="#FF6B4A"
+          emissiveIntensity={0.7}
         />
       </mesh>
 
@@ -506,10 +557,10 @@ function Chip({
         onBlur={commit}
         style={{
           width: 76, padding: '4px 8px',
-          background: '#161830',
-          border: '1px solid #00F0FF',
+          background: 'var(--bg-surface-hi)',
+          border: '1px solid var(--lab-blue)',
           borderRadius: 4,
-          color: '#00F0FF',
+          color: 'var(--lab-blue)',
           fontFamily: 'JetBrains Mono, monospace',
           fontSize: 12,
           outline: 'none',
@@ -524,17 +575,17 @@ function Chip({
       style={{
         display: 'flex', alignItems: 'center', gap: 4,
         padding: '4px 10px',
-        background: '#161830',
-        border: '1px solid #252847',
+        background: 'var(--bg-surface-hi)',
+        border: '1px solid var(--border)',
         borderRadius: 4,
         cursor: 'pointer',
         fontFamily: 'JetBrains Mono, monospace',
         fontSize: 11,
       }}
     >
-      <span style={{ color: '#3D4266' }}>{label}</span>
-      <span style={{ color: '#E8EEFF', fontWeight: 700 }}>{value.toFixed(1)}</span>
-      <span style={{ color: '#3D4266' }}>{unit}</span>
+      <span style={{ color: 'var(--text-muted)' }}>{label}</span>
+      <span style={{ color: 'var(--text-primary)', fontWeight: 700 }}>{value.toFixed(1)}</span>
+      <span style={{ color: 'var(--text-muted)' }}>{unit}</span>
     </button>
   )
 }
@@ -552,8 +603,8 @@ function ReadoutHUD({ readout }: { readout: Readout }) {
   return (
     <div style={{
       position: 'absolute', top: 10, right: 10,
-      background: '#10121E',
-      border: '1px solid #252847',
+      background: 'var(--bg-surface)',
+      border: '1px solid var(--border)',
       borderRadius: 6,
       padding: '8px 12px',
       display: 'flex', flexDirection: 'column', gap: 3,
@@ -561,11 +612,11 @@ function ReadoutHUD({ readout }: { readout: Readout }) {
     }}>
       {rows.map(([label, val]) => (
         <div key={label} style={{ display: 'flex', gap: 8, fontFamily: 'JetBrains Mono, monospace', fontSize: 11 }}>
-          <span style={{ color: '#3D4266', minWidth: 18 }}>{label}</span>
-          <span style={{ color: '#E8EEFF' }}>{val}</span>
+          <span style={{ color: 'var(--text-muted)', minWidth: 18 }}>{label}</span>
+          <span style={{ color: 'var(--text-primary)' }}>{val}</span>
         </div>
       ))}
-      <div style={{ marginTop: 4, fontSize: 10, color: '#3D4266', fontFamily: 'JetBrains Mono, monospace', textAlign: 'center' }}>
+      <div style={{ marginTop: 4, fontSize: 10, color: 'var(--text-muted)', fontFamily: 'JetBrains Mono, monospace', textAlign: 'center' }}>
         CLICK BALL TO RESUME
       </div>
     </div>
@@ -581,9 +632,19 @@ export default function Projectile3D() {
   const [simStatus, setSimStatus] = useState<SimStatus>('idle')
   const [ghosts,    setGhosts   ] = useState<GhostShot[]>([])
   const [readout,   setReadout  ] = useState<Readout | null>(null)
+  const [enableShadows, setEnableShadows] = useState(false)
 
   // Shared ref: incrementing triggers a fresh launch inside the Canvas loop.
   const launchRequestRef = useRef(0)
+
+  // Enable soft shadows only on screens wide enough to absorb the GPU cost.
+  useEffect(() => {
+    const mq = window.matchMedia('(min-width: 768px)')
+    setEnableShadows(mq.matches)
+    const handler = (e: MediaQueryListEvent) => setEnableShadows(e.matches)
+    mq.addEventListener('change', handler)
+    return () => mq.removeEventListener('change', handler)
+  }, [])
 
   const handleLaunch = useCallback(() => {
     if (simStatus === 'paused') {
@@ -629,10 +690,12 @@ export default function Projectile3D() {
       overflow: 'hidden',
     }}>
       {/* Three.js canvas */}
-      <div style={{ flex: 1, minHeight: 0, background: '#07080F', position: 'relative' }}>
+      <div style={{ flex: 1, minHeight: 0, background: 'var(--bg-surface)', position: 'relative' }}>
         <Canvas
           camera={{ position: CAM_POS, fov: 50, near: 0.1, far: 600 }}
           scene={{ background: SCENE_BG }}
+          shadows={enableShadows}
+          dpr={[1, 2]}
           style={{ width: '100%', height: '100%' }}
         >
           <Scene
@@ -645,6 +708,7 @@ export default function Projectile3D() {
             setReadout={setReadout}
             onLand={handleLand}
             launchRequestRef={launchRequestRef}
+            enableShadows={enableShadows}
           />
         </Canvas>
 
@@ -663,9 +727,10 @@ export default function Projectile3D() {
           onClick={handleLaunch}
           style={{
             padding: '5px 14px',
-            background: isFlying ? '#252847' : 'var(--cyan)',
-            border: 'none', borderRadius: 4,
-            color: isFlying ? 'var(--cyan)' : 'var(--bg-base)',
+            background: isFlying ? 'var(--bg-surface-hi)' : 'var(--lab-blue)',
+            border: isFlying ? '1px solid var(--border)' : 'none',
+            borderRadius: 4,
+            color: isFlying ? 'var(--lab-blue)' : '#FFFFFF',
             fontFamily: 'JetBrains Mono, monospace', fontSize: 11, fontWeight: 700,
             cursor: 'pointer', letterSpacing: 1,
           }}
