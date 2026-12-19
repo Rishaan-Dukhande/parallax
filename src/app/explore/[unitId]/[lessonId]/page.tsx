@@ -1,10 +1,16 @@
 'use client'
 import { useEffect, useState } from 'react'
+import dynamic from 'next/dynamic'
 import { useParams, useRouter } from 'next/navigation'
 import Sidebar from '@/components/layout/Sidebar'
 import TopBar from '@/components/layout/TopBar'
 import { EXPLORERS, UNIT_NAMES, hasExplorer } from '@/lib/explorers'
-import ProjectileSim from '@/components/explore/ProjectileSim'
+
+// Three.js uses browser-only WebGL APIs and must be excluded from SSR.
+const Projectile3D = dynamic(
+  () => import('@/components/explore/Projectile3D'),
+  { ssr: false },
+)
 
 async function fetchUserStars(): Promise<Record<number, number>> {
   try {
@@ -84,7 +90,7 @@ export default function ExplorePage() {
               flexDirection: 'column',
             }}>
               {explorer.model === 'projectile' ? (
-                <ProjectileSim />
+                <Projectile3D />
               ) : (
                 <div style={{
                   flex: 1,
