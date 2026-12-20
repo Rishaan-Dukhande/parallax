@@ -8,6 +8,7 @@ import { hasExplorer, EXPLORERS } from '@/lib/explorers'
 import LessonPlanet from '@/components/galaxy/LessonPlanet'
 import UnitArrivalCutscene from '@/components/galaxy/UnitArrivalCutscene'
 import StarField from '@/components/galaxy/StarField'
+import UnitGalaxy, { type GalaxyType } from '@/components/galaxy/UnitGalaxy'
 import { useHoverIntent } from '@/hooks/useHoverIntent'
 
 // ─────────────────────────────────────────────
@@ -83,6 +84,7 @@ function getStarPositions(count: number, radius = 28) {
 const UNITS = [
   {
     id: 1, name: 'Kinematics', x: 55, y: 39,
+    galaxyType: 'spiral' as GalaxyType,
     state: 'done',
     concepts: '5/5', labs: '3/3', assessment: 96,
     unlocks: [2], prereqs: [],
@@ -99,6 +101,7 @@ const UNITS = [
   },
   {
     id: 2, name: "Newton's Laws", x: 72, y: 45,
+    galaxyType: 'barred-spiral' as GalaxyType,
     state: 'done',
     concepts: '5/5', labs: '2/3', assessment: 82,
     unlocks: [3], prereqs: [1],
@@ -114,6 +117,7 @@ const UNITS = [
   },
   {
     id: 3, name: 'Work & Energy', x: 74, y: 68,
+    galaxyType: 'elliptical' as GalaxyType,
     state: 'active',
     concepts: '3/5', labs: '2/3', assessment: 82,
     unlocks: [4], prereqs: [2],
@@ -130,6 +134,7 @@ const UNITS = [
   },
   {
     id: 4, name: 'Momentum', x: 49, y: 81,
+    galaxyType: 'colliding' as GalaxyType,
     state: 'locked',
     concepts: '0/5', labs: '0/3', assessment: 0,
     unlocks: [5], prereqs: [3],
@@ -146,6 +151,7 @@ const UNITS = [
   },
   {
     id: 5, name: 'Universal Gravity', x: 22, y: 61,
+    galaxyType: 'ring' as GalaxyType,
     state: 'locked',
     concepts: '0/5', labs: '0/3', assessment: 0,
     unlocks: [8], prereqs: [4],
@@ -161,6 +167,7 @@ const UNITS = [
   },
   {
     id: 8, name: 'Rotation', x: 31, y: 22,
+    galaxyType: 'pinwheel' as GalaxyType,
     state: 'locked',
     concepts: '0/5', labs: '0/3', assessment: 0,
     unlocks: [6], prereqs: [5],
@@ -177,6 +184,7 @@ const UNITS = [
   },
   {
     id: 6, name: 'Oscillations', x: 74, y: 13,
+    galaxyType: 'pulsing' as GalaxyType,
     state: 'locked',
     concepts: '0/5', labs: '0/3', assessment: 0,
     unlocks: [7], prereqs: [8],
@@ -193,6 +201,7 @@ const UNITS = [
   },
   {
     id: 7, name: 'E&M Fields', x: 104, y: 53,
+    galaxyType: 'jets' as GalaxyType,
     state: 'locked',
     concepts: '0/5', labs: '0/3', assessment: 0,
     unlocks: [], prereqs: [6],
@@ -880,24 +889,13 @@ function GalaxyPageInner() {
                             style={{ animation: isNewlyUnlocked ? 'unlock-glow 1s ease-in-out 4' : 'pulse-glow 2s ease-in-out infinite' }}
                           />
                         )}
-                        <circle cx={unit.x} cy={unit.y} r={5.5} data-anchor
-                          fill={dynState === 'locked' ? '#0F1120' : `${color}22`}
-                          stroke={color} strokeWidth={isHovered ? 1 : 0.5}
-                          filter={dynState !== 'locked' ? 'url(#glow-cyan)' : undefined}
+                        <UnitGalaxy
+                          unitId={unit.id} cx={unit.x} cy={unit.y} r={5.5}
+                          type={unit.galaxyType} name={unit.name}
+                          state={dynState} hovered={isHovered}
                         />
-                        <text x={unit.x} y={unit.y + 1}
-                          textAnchor="middle" dominantBaseline="middle"
-                          fontSize="3.5" fill={color} fontWeight="bold"
-                        >
-                          {dynState === 'done' ? '✓' : isNewlyUnlocked ? '🔓' : dynState === 'active' ? '⚡' : '🔒'}
-                        </text>
-                        <text x={unit.x} y={unit.y + 9}
-                          textAnchor="middle" fontSize="2.8"
-                          fill={dynState === 'locked' ? '#3D4266' : '#E8EEFF'}
-                          fontFamily="JetBrains Mono, monospace"
-                        >
-                          {unit.name}
-                        </text>
+                        {/* Transparent hit area — same size as the old node circle */}
+                        <circle cx={unit.x} cy={unit.y} r={5.5} data-anchor fill="transparent" stroke="none" />
                         {dynState !== 'locked' && unit.unlocks.length > 0 && (
                           <g>
                             <rect x={unit.x + 4} y={unit.y - 9}
