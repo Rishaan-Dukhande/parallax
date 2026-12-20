@@ -36,9 +36,8 @@ const PROJECTILE_CARDS: ExplorerCard[] = [
     kind: 'story',
     id: 'scenario',
     title: 'The scenario',
-    // NOTE: the 30 m boat distance is placeholder copy so the question is answerable;
-    // there is no boat in the 3D scene yet.
-    body: 'A soccer ball is kicked off a 20 m sea cliff toward a boat floating 30 m from the base of the cliff.',
+    // The boat's distance is random (20–45 m) and shown on the marker above it in the scene.
+    body: 'A soccer ball is kicked off a 20 m sea cliff toward a boat floating on the water. The marker above the boat shows how far away it is.',
     question: 'How fast must it be kicked to land on the boat?',
   },
   {
@@ -79,7 +78,7 @@ export const EXPLORERS: Record<number, ExplorerEntry> = {
   104: { lessonId: 104, unitId: 1, title: 'Kinematic Equations',   model: 'placeholder', emblem: 'equations' },
   105: {
     lessonId: 105, unitId: 1, title: 'Projectile Motion', model: 'projectile', emblem: 'arc',
-    defaults: { v0: 10, angleDeg: 0, h0: 20 },
+    defaults: { v0: 12, angleDeg: 0, h0: 20 },
     cards: PROJECTILE_CARDS,
   },
 }
