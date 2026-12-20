@@ -25,6 +25,8 @@ export interface ExplorerEntry {
   title: string
   model: ExplorerModel
   emblem?: EmblemType
+  /** The main equation or rule, shown in the galaxy preview panel. */
+  keyIdea?: string
   /** Starting launch settings for the simulation (projectile only). */
   defaults?: { v0: number; angleDeg: number; h0: number }
   /** Cards shown one at a time in the info panel. */
@@ -72,12 +74,17 @@ const PROJECTILE_CARDS: ExplorerCard[] = [
 ]
 
 export const EXPLORERS: Record<number, ExplorerEntry> = {
-  101: { lessonId: 101, unitId: 1, title: 'What is Motion?',       model: 'placeholder', emblem: 'trail' },
-  102: { lessonId: 102, unitId: 1, title: 'Velocity vs Speed',     model: 'placeholder', emblem: 'arrows' },
-  103: { lessonId: 103, unitId: 1, title: 'Acceleration',          model: 'placeholder', emblem: 'speedlines' },
-  104: { lessonId: 104, unitId: 1, title: 'Kinematic Equations',   model: 'placeholder', emblem: 'equations' },
+  101: { lessonId: 101, unitId: 1, title: 'What is Motion?',       model: 'placeholder', emblem: 'trail',
+    keyIdea: 'Motion is a change in position relative to a reference point.' },
+  102: { lessonId: 102, unitId: 1, title: 'Velocity vs Speed',     model: 'placeholder', emblem: 'arrows',
+    keyIdea: 'Velocity = displacement ÷ time (it has a direction); speed = distance ÷ time.' },
+  103: { lessonId: 103, unitId: 1, title: 'Acceleration',          model: 'placeholder', emblem: 'speedlines',
+    keyIdea: 'a = Δv ÷ Δt' },
+  104: { lessonId: 104, unitId: 1, title: 'Kinematic Equations',   model: 'placeholder', emblem: 'equations',
+    keyIdea: 'v = v₀ + at   ·   Δx = v₀t + ½at²' },
   105: {
     lessonId: 105, unitId: 1, title: 'Projectile Motion', model: 'projectile', emblem: 'arc',
+    keyIdea: 'Horizontal and vertical motion are independent: x = v₀ₓt, y = h₀ − ½gt²',
     defaults: { v0: 12, angleDeg: 0, h0: 20 },
     cards: PROJECTILE_CARDS,
   },
