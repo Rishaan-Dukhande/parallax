@@ -5,7 +5,7 @@ import Sidebar from '@/components/layout/Sidebar'
 import TopBar from '@/components/layout/TopBar'
 import { UNIT_CONSTELLATIONS } from '@/lib/constellations'
 import { hasExplorer, EXPLORERS } from '@/lib/explorers'
-import LessonPlanet from '@/components/galaxy/LessonPlanet'
+import CelestialBody from '@/components/galaxy/CelestialBody'
 import UnitArrivalCutscene from '@/components/galaxy/UnitArrivalCutscene'
 import StarField from '@/components/galaxy/StarField'
 import UnitGalaxy, { type GalaxyType } from '@/components/galaxy/UnitGalaxy'
@@ -1012,6 +1012,7 @@ function GalaxyPageInner() {
 
                     return (
                       <g key={sub.id}
+                        className="cb-node"
                         style={{ cursor: effectiveState === 'locked' ? 'default' : 'pointer' }}
                         onMouseEnter={() => { if (!isTouch) lessonHover.enter(sub.id) }}
                         onMouseLeave={() => { if (!isTouch) lessonHover.leave() }}
@@ -1033,7 +1034,8 @@ function GalaxyPageInner() {
                           fill="transparent"
                           stroke="none"
                         />
-                        <LessonPlanet
+                        <CelestialBody
+                          lessonId={sub.id}
                           cx={pos.x}
                           cy={pos.y}
                           r={nodeRadius}
