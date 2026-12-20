@@ -1,14 +1,15 @@
 'use client'
 
-import { useRef, useState, useEffect, useMemo, useCallback } from 'react'
+import { memo, useRef, useState, useEffect, useMemo, useCallback, type CSSProperties } from 'react'
 import { Canvas, useFrame, useThree, extend, type ThreeEvent } from '@react-three/fiber'
 import { OrbitControls, Line, Grid, Text } from '@react-three/drei'
 import type { OrbitControls as OrbitControlsImpl } from 'three-stdlib'
 import * as THREE from 'three'
 import {
-  validateParams, trajectory, flightTime, positionAt, velocityAt, range, maxHeight,
+  validateParams, trajectory, flightTime, positionAt, velocityAt,
   type ProjectileParams,
 } from '@/lib/sims/projectile'
+import { useProjectileSim, fmt, type Readout, type SimStatus } from './ProjectileSimContext'
 // R3F turns <threeLine> into new THREE.Line(). <line> can't be used because
 // React already treats it as an SVG tag, so we register an alias instead.
 extend({ ThreeLine: THREE.Line })
@@ -28,10 +29,8 @@ const SCENE_BG = new THREE.Color('#EAF3FF')
 const VSCALE = 3        // world-units per m/s — barrel length encodes v0
 const ARROW_SCALE = 0.35 // world-units per m/s for velocity arrows
 const MAX_TRAIL = 600   // pre-allocated trail buffer size
+const TICK_MS = 33      // how often the frame loop publishes a live snapshot to React
 
-type SimStatus = 'idle' | 'flying' | 'paused' | 'landed'
-
-interface Readout { t: number; x: number; y: number; vx: number; vy: number }
 interface GhostShot { id: number; params: ProjectileParams }
 
 // ── Ground, grid, distance labels ──────────────────────────────────────────
@@ -253,7 +252,7 @@ function GhostArcs({ ghosts }: { ghosts: GhostShot[] }) {
   )
 }
 
-// ── Velocity arrows (shown while paused) ───────────────────────────────────
+// ── Velocity arrows ────────────────────────────────────────────────────────
 // vx arrow = blue (horizontal), vy arrow = coral (vertical).
 // ConeGeometry tip is at +Y/2; we offset the mesh so the tip lands exactly
 // at the arrow endpoint.
@@ -322,6 +321,13 @@ function VelocityArrows({ readout }: { readout: Readout }) {
   )
 }
 
+// Scene re-renders on every live snapshot (~30 Hz) now that the readout is shared
+// with the info panel, so memoise the parts whose inputs rarely change.
+const GroundM        = memo(Ground)
+const CannonM        = memo(Cannon)
+const TrajectoryArcM = memo(TrajectoryArc)
+const GhostArcsM     = memo(GhostArcs)
+
 // ── Scene ───────────────────────────────────────────────────────────────────
 
 interface SceneProps {
@@ -330,10 +336,15 @@ interface SceneProps {
   simStatus: SimStatus
   setSimStatus: (s: SimStatus) => void
   ghosts: GhostShot[]
-  readout: Readout | null
+  /** Where to draw the velocity arrows, or null for none. */
+  arrowReadout: Readout | null
   setReadout: (r: Readout | null) => void
+  /** Throttled live snapshot for the info panel. */
+  onTick: (r: Readout) => void
   onLand: (p: ProjectileParams) => void
   launchRequestRef: React.MutableRefObject<number>
+  /** Simulation clock (seconds). Owned by the parent so the play/pause button can read it. */
+  tRef: React.MutableRefObject<number>
   enableShadows: boolean
 }
 
@@ -341,9 +352,11 @@ function Scene({
   params, setParams,
   simStatus, setSimStatus,
   ghosts,
-  readout, setReadout,
+  arrowReadout, setReadout,
+  onTick,
   onLand,
   launchRequestRef,
+  tRef,
   enableShadows,
 }: SceneProps) {
   const orbitRef = useRef<OrbitControlsImpl>(null)
@@ -361,10 +374,10 @@ function Scene({
     return () => { scene.fog = null }
   }, [scene])
 
-  // Animation state (all refs — no React setState inside useFrame)
-  const tRef          = useRef(0)
+  // Animation state (all refs — no React setState inside useFrame, except the throttled onTick)
   const lastLaunchRef = useRef(-1)
   const landedRef     = useRef(false)
+  const lastTickRef   = useRef(0)
 
   // Ball mesh — position mutated directly in useFrame
   const ballRef = useRef<THREE.Mesh>(null)
@@ -435,6 +448,14 @@ function Scene({
       trailGeoRef.current.setDrawRange(0, trailCountRef.current)
     }
 
+    // ── publish a live snapshot (throttled; always on the landing frame) ────
+    const now = performance.now()
+    if (t >= ft || now - lastTickRef.current >= TICK_MS) {
+      lastTickRef.current = now
+      const vel = velocityAt(p, t)
+      onTick({ t, x: pos.x, y: pos.y, vx: vel.vx, vy: vel.vy })
+    }
+
     // ── landing ─────────────────────────────────────────────────────────────
     if (t >= ft && !landedRef.current) {
       landedRef.current = true
@@ -483,8 +504,8 @@ function Scene({
         enablePan={false}
       />
 
-      <Ground enableShadows={enableShadows} />
-      <Cannon params={params} enableShadows={enableShadows} />
+      <GroundM enableShadows={enableShadows} />
+      <CannonM params={params} enableShadows={enableShadows} />
       <DragHandle
         params={params}
         paramsRef={paramsRef}
@@ -492,8 +513,8 @@ function Scene({
         orbitRef={orbitRef}
         onDragStart={handleDragStart}
       />
-      <TrajectoryArc params={params} />
-      <GhostArcs ghosts={ghosts} />
+      <TrajectoryArcM params={params} />
+      <GhostArcsM ghosts={ghosts} />
 
       {/* Ball — position driven by useFrame, never by React state */}
       <mesh ref={ballRef} visible={false} onPointerDown={handleBallClick} castShadow={enableShadows}>
@@ -516,17 +537,69 @@ function Scene({
         <primitive object={trailMat} attach="material" />
       </threeLine>
 
-      {/* Velocity arrows — only while paused */}
-      {simStatus === 'paused' && readout && (
-        <VelocityArrows readout={readout} />
-      )}
+      {/* Velocity arrows — Vectors toggle, or automatically while paused */}
+      {arrowReadout && <VelocityArrows readout={arrowReadout} />}
     </>
   )
 }
 
-// ── Chip ────────────────────────────────────────────────────────────────────
+// ── Floating controls ───────────────────────────────────────────────────────
 
-function Chip({
+const SURFACE_SHADOW = '0 2px 8px rgba(0,0,0,0.06)'
+
+function PlayPauseButton({ status, onClick }: { status: SimStatus; onClick: () => void }) {
+  const flying = status === 'flying'
+  const label = flying ? 'Pause' : status === 'paused' ? 'Resume' : status === 'landed' ? 'Launch again' : 'Launch'
+  return (
+    <button
+      className="ex-btn ex-dark ex-lift"
+      onClick={onClick}
+      aria-label={label}
+      title={`${label} (Space)`}
+      style={{
+        width: 48, height: 48, borderRadius: 24, border: 'none', background: '#111827', color: '#fff',
+        display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 0, flexShrink: 0,
+      }}
+    >
+      {flying ? (
+        <svg width="18" height="18" viewBox="0 0 18 18" aria-hidden><rect x="3" y="2" width="4" height="14" rx="1.5" fill="currentColor" /><rect x="11" y="2" width="4" height="14" rx="1.5" fill="currentColor" /></svg>
+      ) : (
+        <svg width="18" height="18" viewBox="0 0 18 18" aria-hidden><path d="M5 2.5v13a1 1 0 0 0 1.5.86l10-6.5a1 1 0 0 0 0-1.72l-10-6.5A1 1 0 0 0 5 2.5Z" fill="currentColor" /></svg>
+      )}
+    </button>
+  )
+}
+
+type View = '3d' | 'side'
+
+function Segmented({
+  view, onView, showVectors, onToggleVectors,
+}: { view: View; onView: (v: View) => void; showVectors: boolean; onToggleVectors: () => void }) {
+  const seg = (active: boolean): CSSProperties => ({
+    height: 40, padding: '0 16px', borderRadius: 20, border: 'none',
+    background: active ? '#fff' : 'transparent',
+    boxShadow: active ? SURFACE_SHADOW : 'none',
+    color: active ? '#111827' : '#6B7280',
+    fontSize: 14, fontWeight: 500, whiteSpace: 'nowrap',
+  })
+  return (
+    <div role="group" aria-label="View options" style={{ display: 'flex', gap: 2, padding: 4, borderRadius: 28, background: '#F3F4F6' }}>
+      <button className="ex-btn ex-seg" data-active={view === '3d'} aria-pressed={view === '3d'} onClick={() => onView('3d')} style={seg(view === '3d')}>
+        3D view
+      </button>
+      <button className="ex-btn ex-seg" data-active={view === 'side'} aria-pressed={view === 'side'} onClick={() => onView('side')} style={seg(view === 'side')}>
+        Side view
+      </button>
+      <button className="ex-btn ex-seg" data-active={showVectors} aria-pressed={showVectors} onClick={onToggleVectors} style={seg(showVectors)}>
+        Vectors
+      </button>
+    </div>
+  )
+}
+
+// ── Value pill: click to edit, Enter commits ────────────────────────────────
+
+function ValuePill({
   label, value, unit, onCommit,
 }: {
   label: string; value: number; unit: string; onCommit: (v: number) => void
@@ -534,91 +607,86 @@ function Chip({
   const [editing, setEditing] = useState(false)
   const [draft,   setDraft  ] = useState('')
   const inputRef = useRef<HTMLInputElement>(null)
+  const cancelledRef = useRef(false)
 
-  useEffect(() => { if (editing) inputRef.current?.focus() }, [editing])
+  useEffect(() => { if (editing) { cancelledRef.current = false; inputRef.current?.focus() } }, [editing])
 
   const commit = () => {
+    if (cancelledRef.current) { setEditing(false); return }
     const v = parseFloat(draft)
     if (!isNaN(v)) onCommit(v)
     setEditing(false)
   }
 
+  const base: CSSProperties = {
+    height: 40, borderRadius: 20, background: '#fff', border: '1px solid #E5E7EB',
+    display: 'flex', alignItems: 'center', gap: 6, padding: '0 16px', fontSize: 15,
+  }
+
   if (editing) {
     return (
-      <input
-        ref={inputRef}
-        value={draft}
-        onChange={e => setDraft(e.target.value)}
-        onFocus={e => e.currentTarget.select()}
-        onKeyDown={e => {
-          if (e.key === 'Enter')  { e.preventDefault(); commit() }
-          if (e.key === 'Escape') setEditing(false)
-        }}
-        onBlur={commit}
-        style={{
-          width: 76, padding: '4px 8px',
-          background: 'var(--bg-surface-hi)',
-          border: '1px solid var(--lab-blue)',
-          borderRadius: 4,
-          color: 'var(--lab-blue)',
-          fontFamily: 'JetBrains Mono, monospace',
-          fontSize: 12,
-          outline: 'none',
-        }}
-      />
+      <label style={{ ...base, borderColor: '#2563EB', padding: '0 14px' }}>
+        <span style={{ color: '#6B7280' }}>{label}</span>
+        <input
+          ref={inputRef}
+          className="ex-mono"
+          inputMode="decimal"
+          aria-label={`${label} (${unit})`}
+          value={draft}
+          onChange={e => setDraft(e.target.value)}
+          onFocus={e => e.currentTarget.select()}
+          onKeyDown={e => {
+            if (e.key === 'Enter')  { e.preventDefault(); commit() }
+            if (e.key === 'Escape') { cancelledRef.current = true; setEditing(false) }
+          }}
+          onBlur={commit}
+          style={{
+            width: 64, border: 'none', outline: 'none', background: 'transparent',
+            fontSize: 16, fontWeight: 600, color: '#111827', padding: 0,
+          }}
+        />
+        <span style={{ color: '#6B7280', fontSize: 13 }}>{unit}</span>
+      </label>
     )
   }
 
   return (
     <button
-      onClick={() => { setDraft(value.toFixed(1)); setEditing(true) }}
-      style={{
-        display: 'flex', alignItems: 'center', gap: 4,
-        padding: '4px 10px',
-        background: 'var(--bg-surface-hi)',
-        border: '1px solid var(--border)',
-        borderRadius: 4,
-        cursor: 'pointer',
-        fontFamily: 'JetBrains Mono, monospace',
-        fontSize: 11,
-      }}
+      className="ex-btn ex-pill"
+      aria-label={`${label}: ${fmt(value)} ${unit}. Click to edit.`}
+      onClick={() => { setDraft(fmt(value)); setEditing(true) }}
+      style={base}
     >
-      <span style={{ color: 'var(--text-muted)' }}>{label}</span>
-      <span style={{ color: 'var(--text-primary)', fontWeight: 700 }}>{value.toFixed(1)}</span>
-      <span style={{ color: 'var(--text-muted)' }}>{unit}</span>
+      <span style={{ color: '#6B7280' }}>{label}</span>
+      <span className="ex-mono" style={{ fontSize: 16, fontWeight: 600, color: '#111827' }}>{fmt(value)}</span>
+      <span style={{ color: '#6B7280', fontSize: 13 }}>{unit}</span>
     </button>
   )
 }
 
-// ── Readout HUD ─────────────────────────────────────────────────────────────
+// ── Paused readout ──────────────────────────────────────────────────────────
 
-function ReadoutHUD({ readout }: { readout: Readout }) {
+function PausedHint({ readout }: { readout: Readout }) {
   const rows: [string, string][] = [
-    ['t',  `${readout.t.toFixed(1)} s`],
-    ['x',  `${readout.x.toFixed(1)} m`],
-    ['y',  `${readout.y.toFixed(1)} m`],
-    ['vx', `${readout.vx.toFixed(1)} m/s`],
-    ['vy', `${readout.vy.toFixed(1)} m/s`],
+    ['t',  `${fmt(readout.t, 2)} s`],
+    ['x',  `${fmt(readout.x)} m`],
+    ['y',  `${fmt(readout.y)} m`],
+    ['vx', `${fmt(readout.vx)} m/s`],
+    ['vy', `${fmt(readout.vy)} m/s`],
   ]
   return (
     <div style={{
-      position: 'absolute', top: 10, right: 10,
-      background: 'var(--bg-surface)',
-      border: '1px solid var(--border)',
-      borderRadius: 6,
-      padding: '8px 12px',
-      display: 'flex', flexDirection: 'column', gap: 3,
-      pointerEvents: 'none',
+      position: 'absolute', top: 16, left: 16,
+      background: '#fff', border: '1px solid #E5E7EB', borderRadius: 16, boxShadow: SURFACE_SHADOW,
+      padding: '12px 16px', display: 'flex', flexDirection: 'column', gap: 4, pointerEvents: 'none',
     }}>
       {rows.map(([label, val]) => (
-        <div key={label} style={{ display: 'flex', gap: 8, fontFamily: 'JetBrains Mono, monospace', fontSize: 11 }}>
-          <span style={{ color: 'var(--text-muted)', minWidth: 18 }}>{label}</span>
-          <span style={{ color: 'var(--text-primary)' }}>{val}</span>
+        <div key={label} className="ex-mono" style={{ display: 'flex', gap: 10, fontSize: 13 }}>
+          <span style={{ color: '#6B7280', minWidth: 20 }}>{label}</span>
+          <span style={{ color: '#111827' }}>{val}</span>
         </div>
       ))}
-      <div style={{ marginTop: 4, fontSize: 10, color: 'var(--text-muted)', fontFamily: 'JetBrains Mono, monospace', textAlign: 'center' }}>
-        CLICK BALL TO RESUME
-      </div>
+      <div style={{ marginTop: 4, fontSize: 12, color: '#6B7280' }}>Paused. Press play or click the ball.</div>
     </div>
   )
 }
@@ -626,16 +694,22 @@ function ReadoutHUD({ readout }: { readout: Readout }) {
 // ── Main export ──────────────────────────────────────────────────────────────
 
 export default function Projectile3D() {
-  const [params, setParams] = useState<ProjectileParams>(
-    () => validateParams({ v0: 20, angleDeg: 45, h0: 0, g: 9.8 }).params,
-  )
-  const [simStatus, setSimStatus] = useState<SimStatus>('idle')
+  // Params, status and the live snapshot live in the shared provider so the
+  // info panel can read the same values (see ProjectileSimContext).
+  const { params, setParams, simStatus, setSimStatus, live, setLive } = useProjectileSim()
   const [ghosts,    setGhosts   ] = useState<GhostShot[]>([])
   const [readout,   setReadout  ] = useState<Readout | null>(null)
   const [enableShadows, setEnableShadows] = useState(false)
 
+  // TODO(next piece): wire `view` to real camera presets — '3d' = the current
+  // orbit camera, 'side' = an orthographic camera looking down the z axis.
+  // For now the segmented control only records the choice.
+  const [view, setView] = useState<View>('3d')
+  const [showVectors, setShowVectors] = useState(false)
+
   // Shared ref: incrementing triggers a fresh launch inside the Canvas loop.
   const launchRequestRef = useRef(0)
+  const tRef = useRef(0)
 
   // Enable soft shadows only on screens wide enough to absorb the GPU cost.
   useEffect(() => {
@@ -645,6 +719,11 @@ export default function Projectile3D() {
     mq.addEventListener('change', handler)
     return () => mq.removeEventListener('change', handler)
   }, [])
+
+  // Back to idle (drag started, params edited after landing): drop stale snapshots.
+  useEffect(() => {
+    if (simStatus === 'idle') { setLive(null); setReadout(null) }
+  }, [simStatus, setLive])
 
   const handleLaunch = useCallback(() => {
     if (simStatus === 'paused') {
@@ -657,136 +736,122 @@ export default function Projectile3D() {
       setSimStatus('flying')
       setReadout(null)
     }
-  }, [simStatus])
+  }, [simStatus, setSimStatus])
+
+  // Play/pause: pauses while flying, otherwise launches or resumes.
+  const handlePlayPause = useCallback(() => {
+    if (simStatus === 'flying') {
+      const t   = tRef.current
+      const pos = positionAt(params, t)
+      const vel = velocityAt(params, t)
+      setReadout({ t, x: pos.x, y: pos.y, vx: vel.vx, vy: vel.vy })
+      setSimStatus('paused')
+    } else {
+      handleLaunch()
+    }
+  }, [simStatus, params, setSimStatus, handleLaunch])
 
   const handleLand = useCallback((landParams: ProjectileParams) => {
     setGhosts(prev => [...prev, { id: Date.now(), params: landParams }].slice(-3))
   }, [])
 
-  // Space key → Launch
+  // Space key → play / pause (buttons handle Space natively, so skip them)
   useEffect(() => {
     function onKey(e: KeyboardEvent) {
       if (e.code !== 'Space') return
       if (e.target instanceof HTMLInputElement) return
       if (e.target instanceof HTMLTextAreaElement) return
+      if (e.target instanceof HTMLButtonElement) return
       e.preventDefault()
-      handleLaunch()
+      handlePlayPause()
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [handleLaunch])
+  }, [handlePlayPause])
 
+  // Pill commits go through validateParams. Editing mid-flight restarts the shot
+  // with the new values; otherwise it just resets to idle.
   function updateParam(patch: Partial<ProjectileParams>) {
     setParams(prev => validateParams({ ...prev, ...patch }).params)
+    if (simStatus === 'flying' || simStatus === 'paused') {
+      launchRequestRef.current += 1
+      setReadout(null)
+      setSimStatus('flying')
+    } else {
+      setSimStatus('idle')
+    }
   }
 
-  const isFlying = simStatus === 'flying' || simStatus === 'paused'
+  const arrowReadout = useMemo<Readout | null>(() => {
+    if (!showVectors && simStatus !== 'paused') return null
+    if (readout) return readout
+    if (live) return live
+    return { t: 0, ...positionAt(params, 0), ...velocityAt(params, 0) }
+  }, [showVectors, simStatus, readout, live, params])
 
   return (
-    <div style={{
-      flex: 1,
-      display: 'flex', flexDirection: 'column',
-      background: 'var(--bg-surface)',
-      overflow: 'hidden',
-    }}>
+    <div style={{ position: 'absolute', inset: 0 }}>
       {/* Three.js canvas */}
-      <div style={{ flex: 1, minHeight: 0, background: 'var(--bg-surface)', position: 'relative' }}>
-        <Canvas
-          camera={{ position: CAM_POS, fov: 50, near: 0.1, far: 600 }}
-          scene={{ background: SCENE_BG }}
-          shadows={enableShadows}
-          dpr={[1, 2]}
-          style={{ width: '100%', height: '100%' }}
-        >
-          <Scene
-            params={params}
-            setParams={setParams}
-            simStatus={simStatus}
-            setSimStatus={setSimStatus}
-            ghosts={ghosts}
-            readout={readout}
-            setReadout={setReadout}
-            onLand={handleLand}
-            launchRequestRef={launchRequestRef}
-            enableShadows={enableShadows}
-          />
-        </Canvas>
+      <Canvas
+        camera={{ position: CAM_POS, fov: 50, near: 0.1, far: 600 }}
+        scene={{ background: SCENE_BG }}
+        shadows={enableShadows}
+        dpr={[1, 2]}
+        style={{ position: 'absolute', inset: 0, width: '100%', height: '100%' }}
+      >
+        <Scene
+          params={params}
+          setParams={setParams}
+          simStatus={simStatus}
+          setSimStatus={setSimStatus}
+          ghosts={ghosts}
+          arrowReadout={arrowReadout}
+          setReadout={setReadout}
+          onTick={setLive}
+          onLand={handleLand}
+          launchRequestRef={launchRequestRef}
+          tRef={tRef}
+          enableShadows={enableShadows}
+        />
+      </Canvas>
 
-        {/* Paused readout overlay */}
-        {simStatus === 'paused' && readout && <ReadoutHUD readout={readout} />}
-      </div>
+      {simStatus === 'paused' && readout && <PausedHint readout={readout} />}
 
-      {/* Controls bar */}
+      {/* Floating pill toolbar. The wrapper ignores pointers so the scene stays draggable around it. */}
       <div style={{
-        padding: '8px 14px',
-        display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap',
-        borderTop: '1px solid var(--border)',
-        background: 'var(--bg-surface-hi)',
+        position: 'absolute', left: 12, right: 12, bottom: 16,
+        display: 'flex', justifyContent: 'center', pointerEvents: 'none',
       }}>
-        <button
-          onClick={handleLaunch}
-          style={{
-            padding: '5px 14px',
-            background: isFlying ? 'var(--bg-surface-hi)' : 'var(--lab-blue)',
-            border: isFlying ? '1px solid var(--border)' : 'none',
-            borderRadius: 4,
-            color: isFlying ? 'var(--lab-blue)' : '#FFFFFF',
-            fontFamily: 'JetBrains Mono, monospace', fontSize: 11, fontWeight: 700,
-            cursor: 'pointer', letterSpacing: 1,
-          }}
-        >
-          {simStatus === 'paused' ? '▶ RESUME' : simStatus === 'flying' ? '↩ RELAUNCH' : '▶ LAUNCH'}
-        </button>
-
-        {ghosts.length > 0 && (
+        <div style={{
+          pointerEvents: 'auto',
+          display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'center', gap: 10,
+          padding: 8, borderRadius: 32,
+          background: 'rgba(255,255,255,0.96)', border: '1px solid #E5E7EB', boxShadow: SURFACE_SHADOW,
+        }}>
+          <PlayPauseButton status={simStatus} onClick={handlePlayPause} />
+          <Segmented
+            view={view}
+            onView={setView}
+            showVectors={showVectors}
+            onToggleVectors={() => setShowVectors(v => !v)}
+          />
+          <ValuePill label="v₀" value={params.v0}       unit="m/s" onCommit={v => updateParam({ v0: v })} />
+          <ValuePill label="θ"  value={params.angleDeg} unit="°"   onCommit={v => updateParam({ angleDeg: v })} />
+          <ValuePill label="h₀" value={params.h0}       unit="m"   onCommit={v => updateParam({ h0: v })} />
           <button
+            className="ex-btn ex-text-btn"
+            disabled={ghosts.length === 0}
             onClick={() => setGhosts([])}
             style={{
-              padding: '5px 14px',
-              background: 'transparent',
-              border: '1px solid var(--border-hi)', borderRadius: 4,
-              color: 'var(--text-secondary)',
-              fontFamily: 'JetBrains Mono, monospace', fontSize: 11,
-              cursor: 'pointer', letterSpacing: 1,
+              height: 40, padding: '0 12px', background: 'transparent', border: 'none', borderRadius: 12,
+              color: '#6B7280', fontSize: 13, opacity: ghosts.length === 0 ? 0.45 : 1,
             }}
           >
-            ✕ CLEAR
+            Clear ghosts
           </button>
-        )}
-
-        {/* Spacer */}
-        <div style={{ flex: 1 }} />
-
-        {/* Space hint */}
-        <span style={{ fontSize: 10, color: 'var(--border-hi)', fontFamily: 'JetBrains Mono, monospace' }}>
-          SPACE
-        </span>
+        </div>
       </div>
 
-      {/* Parameter chips */}
-      <div style={{
-        padding: '8px 14px',
-        display: 'flex', gap: 6, alignItems: 'center', flexWrap: 'wrap',
-        borderTop: '1px solid var(--border)',
-        background: 'var(--bg-surface-hi)',
-      }}>
-        <span style={{
-          fontSize: 10, color: 'var(--text-muted)',
-          fontFamily: 'JetBrains Mono, monospace', marginRight: 2,
-        }}>
-          PARAMS
-        </span>
-        <Chip label="v0" value={params.v0}       unit="m/s" onCommit={v => updateParam({ v0: v })} />
-        <Chip label="th" value={params.angleDeg}  unit="deg" onCommit={v => updateParam({ angleDeg: v })} />
-        <Chip label="h0" value={params.h0}        unit="m"   onCommit={v => updateParam({ h0: v })} />
-        <span style={{
-          marginLeft: 'auto',
-          fontSize: 10, color: 'var(--text-muted)',
-          fontFamily: 'JetBrains Mono, monospace', minWidth: 130, textAlign: 'right',
-        }}>
-          {range(params).toFixed(1)} m · {maxHeight(params).toFixed(1)} m peak
-        </span>
-      </div>
     </div>
   )
 }
