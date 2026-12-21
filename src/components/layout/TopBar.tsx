@@ -52,9 +52,14 @@ const CSS = `
 
 export default function TopBar({
   title,
+  subtitle,
+  sans = false,
   activeTab = 'Velocity'
 }: {
   title: string
+  subtitle?: string
+  /** Use the sentence-case sans style instead of the mono caps style. */
+  sans?: boolean
   activeTab?: string
 }) {
   const router = useRouter()
@@ -87,15 +92,28 @@ export default function TopBar({
           background: 'var(--cyan)',
           boxShadow: '0 0 6px var(--cyan)',
         }} />
-        <span style={{
-          fontSize: 13,
-          fontWeight: 700,
-          color: 'var(--text-primary)',
-          letterSpacing: 2,
-          fontFamily: 'JetBrains Mono, monospace',
-        }}>
-          {title}
-        </span>
+        {sans ? (
+          <div style={{ display: 'flex', flexDirection: 'column', lineHeight: 1.25 }}>
+            <span style={{ fontSize: 16, fontWeight: 600, color: 'var(--text-primary)', fontFamily: SANS, letterSpacing: 'normal' }}>
+              {title}
+            </span>
+            {subtitle && (
+              <span style={{ fontSize: 12, color: 'var(--text-muted)', fontFamily: SANS, letterSpacing: 'normal' }}>
+                {subtitle}
+              </span>
+            )}
+          </div>
+        ) : (
+          <span style={{
+            fontSize: 13,
+            fontWeight: 700,
+            color: 'var(--text-primary)',
+            letterSpacing: 2,
+            fontFamily: 'JetBrains Mono, monospace',
+          }}>
+            {title}
+          </span>
+        )}
       </div>
 
       {/* RIGHT: Subject tabs + icons */}

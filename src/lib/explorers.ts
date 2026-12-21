@@ -1,5 +1,4 @@
 export type ExplorerModel = 'projectile' | 'placeholder'
-export type EmblemType = 'trail' | 'arrows' | 'speedlines' | 'equations' | 'arc'
 
 // Keys of the live projectile readout (see ProjectileSimContext).
 export type ReadoutKey = 't' | 'x' | 'y' | 'vx' | 'vy'
@@ -24,7 +23,6 @@ export interface ExplorerEntry {
   unitId: number
   title: string
   model: ExplorerModel
-  emblem?: EmblemType
   /** The main equation or rule, shown in the galaxy preview panel. */
   keyIdea?: string
   /** Starting launch settings for the simulation (projectile only). */
@@ -74,16 +72,16 @@ const PROJECTILE_CARDS: ExplorerCard[] = [
 ]
 
 export const EXPLORERS: Record<number, ExplorerEntry> = {
-  101: { lessonId: 101, unitId: 1, title: 'What is Motion?',       model: 'placeholder', emblem: 'trail',
+  101: { lessonId: 101, unitId: 1, title: 'What is Motion?',       model: 'placeholder',
     keyIdea: 'Motion is a change in position relative to a reference point.' },
-  102: { lessonId: 102, unitId: 1, title: 'Velocity vs Speed',     model: 'placeholder', emblem: 'arrows',
+  102: { lessonId: 102, unitId: 1, title: 'Velocity vs Speed',     model: 'placeholder',
     keyIdea: 'Velocity = displacement ÷ time (it has a direction); speed = distance ÷ time.' },
-  103: { lessonId: 103, unitId: 1, title: 'Acceleration',          model: 'placeholder', emblem: 'speedlines',
+  103: { lessonId: 103, unitId: 1, title: 'Acceleration',          model: 'placeholder',
     keyIdea: 'a = Δv ÷ Δt' },
-  104: { lessonId: 104, unitId: 1, title: 'Kinematic Equations',   model: 'placeholder', emblem: 'equations',
+  104: { lessonId: 104, unitId: 1, title: 'Kinematic Equations',   model: 'placeholder',
     keyIdea: 'v = v₀ + at   ·   Δx = v₀t + ½at²' },
   105: {
-    lessonId: 105, unitId: 1, title: 'Projectile Motion', model: 'projectile', emblem: 'arc',
+    lessonId: 105, unitId: 1, title: 'Projectile Motion', model: 'projectile',
     keyIdea: 'Horizontal and vertical motion are independent: x = v₀ₓt, y = h₀ − ½gt²',
     defaults: { v0: 12, angleDeg: 0, h0: 20 },
     cards: PROJECTILE_CARDS,

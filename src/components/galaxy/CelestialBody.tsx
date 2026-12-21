@@ -1,6 +1,5 @@
 'use client'
-import React, { useMemo } from 'react'
-import type { EmblemType } from '@/lib/explorers'
+import React, { useMemo, useEffect, useState } from 'react'
 import { getLook, type BodyType } from '@/lib/celestial'
 import { mulberry32 } from '@/lib/seededRandom'
 
@@ -27,73 +26,6 @@ function toGrey(hex: string, t = 0.8): string {
   return `rgb(${c.map(v => Math.round(v + (g - v) * t)).join(',')})`
 }
 
-// ── Emblem glyphs ───────────────────────────────────────────────────────────
-// All coordinates are relative to (cx, cy); sizes proportional to r.
-function PlanetEmblem({
-  cx, cy, r, emblem, color,
-}: { cx: number; cy: number; r: number; emblem: EmblemType; color: string }) {
-  const s = r * 0.38
-  switch (emblem) {
-    case 'trail': {
-      // Three dots along a rising arc — "What is Motion?"
-      return (
-        <g fill={color} fillOpacity="0.9">
-          <circle cx={cx - s * 0.9} cy={cy + s * 0.3} r={r * 0.08} />
-          <circle cx={cx}           cy={cy}            r={r * 0.1}  />
-          <circle cx={cx + s * 0.9} cy={cy - s * 0.3} r={r * 0.12} />
-        </g>
-      )
-    }
-    case 'arrows': {
-      // Two stacked arrows → "Velocity vs Speed"
-      const aw = s * 1.1, ah = s * 0.28
-      return (
-        <g stroke={color} strokeWidth={r * 0.07} fill="none" strokeLinecap="round" strokeLinejoin="round">
-          <line x1={cx - aw} y1={cy - ah} x2={cx + aw * 0.5} y2={cy - ah} />
-          <polyline points={`${cx + aw * 0.2},${cy - ah - ah * 0.6} ${cx + aw * 0.5},${cy - ah} ${cx + aw * 0.2},${cy - ah + ah * 0.6}`} />
-          <line x1={cx - aw * 0.4} y1={cy + ah} x2={cx + aw} y2={cy + ah} />
-          <polyline points={`${cx + aw * 0.65},${cy + ah - ah * 0.6} ${cx + aw},${cy + ah} ${cx + aw * 0.65},${cy + ah + ah * 0.6}`} />
-        </g>
-      )
-    }
-    case 'speedlines': {
-      // 6 radial lines from centre — "Acceleration"
-      const dirs: [number, number][] = [
-        [-1, -0.5], [0, -1], [1, -0.5],
-        [1, 0.5],   [0, 1],  [-1, 0.5],
-      ]
-      return (
-        <g stroke={color} strokeWidth={r * 0.07} strokeLinecap="round" strokeOpacity="0.9">
-          {dirs.map(([dx, dy], i) => (
-            <line key={i}
-              x1={cx + dx * s * 0.28} y1={cy + dy * s * 0.28}
-              x2={cx + dx * s * 0.85} y2={cy + dy * s * 0.85}
-            />
-          ))}
-        </g>
-      )
-    }
-    case 'equations': {
-      // "=" symbol — "Kinematic Equations"
-      return (
-        <g stroke={color} strokeWidth={r * 0.1} strokeLinecap="round">
-          <line x1={cx - s * 0.55} y1={cy - s * 0.2} x2={cx + s * 0.55} y2={cy - s * 0.2} />
-          <line x1={cx - s * 0.55} y1={cy + s * 0.2} x2={cx + s * 0.55} y2={cy + s * 0.2} />
-        </g>
-      )
-    }
-    case 'arc': {
-      // Parabola — "Projectile Motion"
-      return (
-        <path
-          d={`M ${cx - s * 1.1} ${cy + s * 0.5} Q ${cx} ${cy - s * 0.9} ${cx + s * 1.1} ${cy + s * 0.5}`}
-          fill="none" stroke={color} strokeWidth={r * 0.08} strokeLinecap="round"
-        />
-      )
-    }
-  }
-}
-
 // ── Main component ──────────────────────────────────────────────────────────
 export type PlanetState = 'locked' | 'active' | 'done' | 'newly-unlocked'
 
@@ -104,14 +36,13 @@ interface CelestialBodyProps {
   cx: number
   cy: number
   r: number
-  color: string          // hex e.g. '#00F0FF' — used for the emblem and bridge tag only
+  color: string          // hex e.g. '#00F0FF' — used for the bridge tag only
   state: PlanetState
   stars: number          // 0–3 earned stars → number of moons
   index: number          // position in list; drives float stagger
   lessonName: string
   isIntermediate?: boolean
   isCenter?: boolean
-  emblem?: EmblemType
 }
 
 // Keyframes and hover rules live here so the component is self-contained.
@@ -138,7 +69,7 @@ const CSS = `
 
 export default function CelestialBody({
   lessonId, cx, cy, r, color, state, stars, index,
-  lessonName, isIntermediate = false, isCenter = false, emblem,
+  lessonName, isIntermediate = false, isCenter = false,
 }: CelestialBodyProps) {
   const isLocked = state === 'locked'
   const look = useMemo(() => getLook(lessonId), [lessonId])
@@ -184,8 +115,13 @@ export default function CelestialBody({
   else { dx /= dl; dy /= dl }
 
   const moonCount = Math.min(Math.max(0, stars), 3)
-  const orbitR = r * 2.0
-  const moonR = r * 0.18
+  const moonR = r * 0.15
+  const orbitRx = r * 2.0, orbitRy = r * 0.7, orbitTilt = -20
+  const [reduceMotion, setReduceMotion] = useState(false)
+  useEffect(() => {
+    setReduceMotion(window.matchMedia('(prefers-reduced-motion: reduce)').matches)
+  }, [])
+  const orbitPath = `M ${cx - orbitRx} ${cy} a ${orbitRx} ${orbitRy} 0 1 0 ${orbitRx * 2} 0 a ${orbitRx} ${orbitRy} 0 1 0 ${-orbitRx * 2} 0`
   const floatDelay = `${((index * 0.6) % 3.6).toFixed(1)}s`
   const showHalo = state === 'active' || state === 'newly-unlocked'
 
@@ -283,9 +219,6 @@ export default function CelestialBody({
           {/* Locked: nearly all in shadow */}
           {isLocked && <circle cx={cx} cy={cy} r={r} fill="rgba(3,4,12,0.68)" />}
 
-          {emblem && !isLocked && isPlanet && (
-            <g opacity="0.55"><PlanetEmblem cx={cx} cy={cy} r={r} emblem={emblem} color="#FFFFFF" /></g>
-          )}
         </g>
 
         {/* Ringed: front half of the ring, in front of the planet */}
@@ -338,7 +271,7 @@ export default function CelestialBody({
             <g className="cb-spike" style={{ animation: 'cb-twinkle 3.2s ease-in-out infinite', animationDelay: `-${(index % 4) * 0.7}s` }}>
               {spike(cx - L, cy, cx + L, cy)}{spike(cx, cy - L, cx, cy + L)}
             </g>
-            <g className="cb-spike" style={{ animation: 'cb-twinkle 3.2s ease-in-out infinite', animationDelay: `-${1.6 + (index % 4) * 0.7}s`, transformBox: 'view-box', transformOrigin: origin }} transform={`rotate(45 ${cx} ${cy})`}>
+            <g className="cb-spike" style={{ animation: 'cb-twinkle 3.2s ease-in-out infinite', animationDelay: `-${1.6 + (index % 4) * 0.7}s` }} transform={`rotate(45 ${cx} ${cy})`}>
               {spike(cx - L * 0.6, cy, cx + L * 0.6, cy)}{spike(cx, cy - L * 0.6, cx, cy + L * 0.6)}
             </g>
           </>
@@ -387,6 +320,11 @@ export default function CelestialBody({
     <>
       <style>{CSS}</style>
       <defs>
+        <radialGradient id={id('moon')} cx="35%" cy="30%" r="75%">
+          <stop offset="0%" stopColor="#E3E5EC" />
+          <stop offset="60%" stopColor="#A9ADBA" />
+          <stop offset="100%" stopColor="#5E6272" />
+        </radialGradient>
         <radialGradient id={id('halo')}>
           <stop offset="50%" stopColor={hi} stopOpacity="0" />
           <stop offset="75%" stopColor={hi} stopOpacity="0.4" />
@@ -412,6 +350,13 @@ export default function CelestialBody({
             <circle cx={cx} cy={cy} r={r * 1.35} fill="none" stroke="#FFFFFF" strokeWidth="0.15" strokeOpacity="0.15" />
           )}
 
+          {/* Faint dashed moon orbit, tilted, drawn behind the body */}
+          {moonCount > 0 && (
+            <ellipse cx={cx} cy={cy} rx={orbitRx} ry={orbitRy}
+              transform={`rotate(${orbitTilt} ${cx} ${cy})`}
+              fill="none" stroke="#C9CCD6" strokeOpacity="0.22" strokeWidth="0.15" strokeDasharray="0.8 0.8" />
+          )}
+
           {isPlanet ? planetBody : isStar ? starBody : cometBody}
 
           {/* Lock badge */}
@@ -422,18 +367,24 @@ export default function CelestialBody({
             </g>
           )}
 
-          {/* Moons — one pale-grey moon per earned star. Negative delays space them
-              evenly around the orbit and mean they are already moving on first paint. */}
-          {Array.from({ length: moonCount }, (_, i) => (
-            <g key={i} className="cb-moon" style={{
-              ...box,
-              transform: `rotate(${(i * 360) / moonCount}deg)`,   // static fallback (reduced motion)
-              animation: 'cb-orbit 9s linear infinite',
-              animationDelay: `-${((i * 9) / moonCount).toFixed(2)}s`,
-            }}>
-              <circle cx={cx + orbitR} cy={cy} r={moonR} fill="#C9CCD6" fillOpacity="0.92" />
-            </g>
-          ))}
+          {/* Moons — one small grey moon per earned star, travelling along the tilted orbit.
+              Negative begin offsets space them evenly and start them already moving. */}
+          <g transform={`rotate(${orbitTilt} ${cx} ${cy})`}>
+            {Array.from({ length: moonCount }, (_, i) => {
+              const ang = (i * 2 * Math.PI) / moonCount
+              return (
+                <g key={i} className="cb-moon">
+                  <circle cx={reduceMotion ? cx + orbitRx * Math.cos(ang) : 0}
+                    cy={reduceMotion ? cy + orbitRy * Math.sin(ang) : 0}
+                    r={moonR} fill={ref('moon')} />
+                  {!reduceMotion && (
+                    <animateMotion dur="9s" repeatCount="indefinite" path={orbitPath}
+                      begin={`-${((i * 9) / moonCount).toFixed(2)}s`} />
+                  )}
+                </g>
+              )
+            })}
+          </g>
         </g>
 
         {/* Label — hidden by default, shown on hover. */}
