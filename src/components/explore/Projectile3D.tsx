@@ -1061,6 +1061,129 @@ function HitBadge({ result }: { result: ShotResult }) {
   )
 }
 
+// ── Describe-a-scenario input ────────────────────────────────────────────────
+
+const EXAMPLES = [
+  'A ball rolls off a 15 m table at 4 m/s',
+  'Kick a ball at 20 m/s, 35° up, off a 30 m cliff toward a boat 50 m away',
+]
+const NOT_A_LAUNCH = "That doesn't sound like a launch. Try describing how fast, what angle, and from how high."
+
+interface Understood { summary: string; assumptions: string[]; clamped: string[] }
+type ScenarioResult =
+  | ({ ok: true } & Understood)
+  | { ok: false; message: string }
+
+const easeInOut = (t: number) => (t < 0.5 ? 2 * t * t : 1 - Math.pow(-2 * t + 2, 2) / 2)
+
+function SparkleIcon() {
+  return (
+    <svg width="18" height="18" viewBox="0 0 24 24" fill="#8B5CF6" aria-hidden>
+      <path d="M12 2l1.9 5.6L19.5 9.5l-5.6 1.9L12 17l-1.9-5.6L4.5 9.5l5.6-1.9L12 2zM19 15l.9 2.1L22 18l-2.1.9L19 21l-.9-2.1L16 18l2.1-.9L19 15z" />
+    </svg>
+  )
+}
+
+function ScenarioInput({ onSubmit }: { onSubmit: (text: string) => Promise<ScenarioResult> }) {
+  const [text, setText] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [exIdx, setExIdx] = useState(0)
+  const [outcome, setOutcome] = useState<ScenarioResult | null>(null)
+
+  useEffect(() => {
+    const id = setInterval(() => setExIdx(i => (i + 1) % EXAMPLES.length), 4000)
+    return () => clearInterval(id)
+  }, [])
+
+  async function submit() {
+    const t = text.trim()
+    if (!t || busy) return
+    setBusy(true)
+    setOutcome(null)
+    const res = await onSubmit(t)
+    setBusy(false)
+    setOutcome(res)
+    if (res.ok) setText('')
+  }
+
+  return (
+    <div style={{
+      position: 'absolute', left: 12, right: 12, bottom: 92,
+      display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 8, pointerEvents: 'none',
+    }}>
+      {outcome && (
+        <div style={{
+          pointerEvents: 'auto', maxWidth: 520, display: 'flex', gap: 10, alignItems: 'flex-start',
+          padding: '8px 12px', borderRadius: 16, background: 'rgba(255,255,255,0.96)',
+          border: '1px solid #E5E7EB', boxShadow: SURFACE_SHADOW,
+        }}>
+          <div style={{ fontSize: 13, color: '#111827' }}>
+            {outcome.ok ? (
+              <>
+                <div style={{ fontWeight: 600 }}>Understood: {outcome.summary}</div>
+                {outcome.assumptions.length > 0 && (
+                  <div style={{ fontSize: 11, color: '#6B7280', marginTop: 2 }}>{outcome.assumptions.join(' · ')}</div>
+                )}
+                {outcome.clamped.length > 0 && (
+                  <div style={{ fontSize: 11, color: '#B45309', marginTop: 2 }}>Adjusted: {outcome.clamped.join('; ')}</div>
+                )}
+              </>
+            ) : (
+              <span style={{ color: '#6B7280' }}>{outcome.message}</span>
+            )}
+          </div>
+          <button
+            onClick={() => setOutcome(null)}
+            aria-label="Dismiss"
+            style={{ border: 'none', background: 'transparent', color: '#9CA3AF', fontSize: 16, lineHeight: 1, cursor: 'pointer' }}
+          >×</button>
+        </div>
+      )}
+      <form
+        onSubmit={e => { e.preventDefault(); void submit() }}
+        style={{
+          pointerEvents: 'auto', width: '100%', maxWidth: 520, display: 'flex', alignItems: 'center', gap: 8,
+          padding: '6px 6px 6px 14px', borderRadius: 28, background: 'rgba(255,255,255,0.96)',
+          border: '1px solid #E5E7EB', boxShadow: SURFACE_SHADOW,
+        }}
+      >
+        <SparkleIcon />
+        <input
+          value={text}
+          onChange={e => setText(e.target.value)}
+          disabled={busy}
+          maxLength={300}
+          placeholder={EXAMPLES[exIdx]}
+          aria-label="Describe a launch scenario"
+          style={{ flex: 1, minWidth: 0, border: 'none', outline: 'none', background: 'transparent', fontSize: 14, color: '#111827' }}
+        />
+        <button
+          type="submit"
+          disabled={busy || !text.trim()}
+          aria-label="Set up scenario"
+          style={{
+            width: 36, height: 36, borderRadius: 18, border: 'none', background: '#111827', color: '#fff',
+            display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0,
+            opacity: busy || !text.trim() ? 0.5 : 1, cursor: busy ? 'default' : 'pointer',
+          }}
+        >
+          {busy ? (
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#fff" strokeWidth="3" strokeLinecap="round">
+              <path d="M12 3a9 9 0 1 0 9 9">
+                <animateTransform attributeName="transform" type="rotate" from="0 12 12" to="360 12 12" dur="0.8s" repeatCount="indefinite" />
+              </path>
+            </svg>
+          ) : (
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#fff" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
+              <path d="M12 19V5M5 12l7-7 7 7" />
+            </svg>
+          )}
+        </button>
+      </form>
+    </div>
+  )
+}
+
 // ── Main export ──────────────────────────────────────────────────────────────
 
 export default function Projectile3D() {
@@ -1168,6 +1291,59 @@ export default function Projectile3D() {
     }
   }
 
+  // Describe-a-scenario: ask the server to translate text → SI values, then tween
+  // v0/θ/h0 from the current values so the cannon turns, the cliff grows and the
+  // path reshapes. Never auto-launches; the student presses play.
+  const paramsRef = useRef(params)
+  paramsRef.current = params
+  const tweenRef = useRef(0)
+  useEffect(() => () => cancelAnimationFrame(tweenRef.current), [])
+
+  const applyScenario = useCallback(async (text: string): Promise<ScenarioResult> => {
+    let data: {
+      params?: { v0: number; angleDeg: number; h0: number }
+      targetDistance?: number; assumptions?: string[]; clamped?: string[]; unsupported?: string
+    }
+    try {
+      const res = await fetch('/api/sim/parse', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ lessonId: 105, text }),
+      })
+      if (!res.ok) throw new Error(String(res.status))
+      data = await res.json()
+    } catch {
+      return { ok: false, message: "Couldn't read that one. Check your connection and try again." }
+    }
+    if (data.unsupported || !data.params) return { ok: false, message: NOT_A_LAUNCH }
+
+    const to = data.params
+    const from = paramsRef.current
+    // Reset the shot so the new setup starts from idle.
+    setSimStatus('idle'); setResult(null); setBurst(null)
+
+    cancelAnimationFrame(tweenRef.current)
+    const start = performance.now()
+    const step = (now: number) => {
+      const k = easeInOut(Math.min(1, (now - start) / 500))
+      setParams(prev => ({
+        ...prev,
+        v0: from.v0 + (to.v0 - from.v0) * k,
+        angleDeg: from.angleDeg + (to.angleDeg - from.angleDeg) * k,
+        h0: from.h0 + (to.h0 - from.h0) * k,
+      }))
+      if (k < 1) tweenRef.current = requestAnimationFrame(step)
+      else if (data.targetDistance !== undefined) setBoatX(data.targetDistance) // shadows rebake on boat move, so jump once at the end
+    }
+    tweenRef.current = requestAnimationFrame(step)
+
+    return {
+      ok: true,
+      summary: `${fmt(to.v0)} m/s · ${fmt(to.angleDeg, 0)}° · ${fmt(to.h0)} m`,
+      assumptions: data.assumptions ?? [],
+      clamped: data.clamped ?? [],
+    }
+  }, [setParams, setSimStatus])
+
   const arrowReadout = useMemo<Readout | null>(() => {
     if (!showVectors && simStatus !== 'paused') return null
     if (readout) return readout
@@ -1206,6 +1382,8 @@ export default function Projectile3D() {
 
       {simStatus === 'paused' && readout && <PausedHint readout={readout} />}
       {result?.hit && <HitBadge result={result} />}
+
+      <ScenarioInput onSubmit={applyScenario} />
 
       {/* Floating pill toolbar. The wrapper ignores pointers so the scene stays draggable around it. */}
       <div style={{
