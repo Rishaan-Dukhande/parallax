@@ -4,7 +4,12 @@ import { useRouter, useSearchParams } from 'next/navigation'
 import Sidebar from '@/components/layout/Sidebar'
 import TopBar from '@/components/layout/TopBar'
 import { UNIT_CONSTELLATIONS } from '@/lib/constellations'
+import { hasExplorer, EXPLORERS } from '@/lib/explorers'
+import CelestialBody from '@/components/galaxy/CelestialBody'
 import UnitArrivalCutscene from '@/components/galaxy/UnitArrivalCutscene'
+import StarField from '@/components/galaxy/StarField'
+import UnitGalaxy, { type GalaxyType } from '@/components/galaxy/UnitGalaxy'
+import { useHoverIntent } from '@/hooks/useHoverIntent'
 
 // ─────────────────────────────────────────────
 // SPIRAL MATH — outer galaxy layout
@@ -79,6 +84,7 @@ function getStarPositions(count: number, radius = 28) {
 const UNITS = [
   {
     id: 1, name: 'Kinematics', x: 55, y: 39,
+    galaxyType: 'spiral' as GalaxyType,
     state: 'done',
     concepts: '5/5', labs: '3/3', assessment: 96,
     unlocks: [2], prereqs: [],
@@ -95,6 +101,7 @@ const UNITS = [
   },
   {
     id: 2, name: "Newton's Laws", x: 72, y: 45,
+    galaxyType: 'barred-spiral' as GalaxyType,
     state: 'done',
     concepts: '5/5', labs: '2/3', assessment: 82,
     unlocks: [3], prereqs: [1],
@@ -110,6 +117,7 @@ const UNITS = [
   },
   {
     id: 3, name: 'Work & Energy', x: 74, y: 68,
+    galaxyType: 'elliptical' as GalaxyType,
     state: 'active',
     concepts: '3/5', labs: '2/3', assessment: 82,
     unlocks: [4], prereqs: [2],
@@ -126,6 +134,7 @@ const UNITS = [
   },
   {
     id: 4, name: 'Momentum', x: 49, y: 81,
+    galaxyType: 'colliding' as GalaxyType,
     state: 'locked',
     concepts: '0/5', labs: '0/3', assessment: 0,
     unlocks: [5], prereqs: [3],
@@ -142,6 +151,7 @@ const UNITS = [
   },
   {
     id: 5, name: 'Universal Gravity', x: 22, y: 61,
+    galaxyType: 'ring' as GalaxyType,
     state: 'locked',
     concepts: '0/5', labs: '0/3', assessment: 0,
     unlocks: [8], prereqs: [4],
@@ -157,6 +167,7 @@ const UNITS = [
   },
   {
     id: 8, name: 'Rotation', x: 31, y: 22,
+    galaxyType: 'pinwheel' as GalaxyType,
     state: 'locked',
     concepts: '0/5', labs: '0/3', assessment: 0,
     unlocks: [6], prereqs: [5],
@@ -173,6 +184,7 @@ const UNITS = [
   },
   {
     id: 6, name: 'Oscillations', x: 74, y: 13,
+    galaxyType: 'pulsing' as GalaxyType,
     state: 'locked',
     concepts: '0/5', labs: '0/3', assessment: 0,
     unlocks: [7], prereqs: [8],
@@ -189,6 +201,7 @@ const UNITS = [
   },
   {
     id: 7, name: 'E&M Fields', x: 104, y: 53,
+    galaxyType: 'jets' as GalaxyType,
     state: 'locked',
     concepts: '0/5', labs: '0/3', assessment: 0,
     unlocks: [], prereqs: [6],
@@ -280,12 +293,215 @@ function getLessonVisualState(
   return { state: 'locked', stars }
 }
 
+// ─────────────────────────────────────────────
+// HOVER UI — unit popup (outer galaxy) + lesson panel (inner galaxy)
+// ─────────────────────────────────────────────
+const GLASS: React.CSSProperties = {
+  background: 'rgba(20,24,48,0.85)',
+  backdropFilter: 'blur(14px)',
+  WebkitBackdropFilter: 'blur(14px)',
+  border: '1px solid rgba(255,255,255,0.08)',
+  boxShadow: '0 12px 40px rgba(0,0,0,0.45)',
+}
+const MONO = 'JetBrains Mono, monospace'
+const SANS = "Inter, system-ui, -apple-system, 'Segoe UI', sans-serif"
+const LESSON_CARD_COUNT = 4
+
+function UnitPopup({ unit, anchor, state, lessonsDone, mastery, onEnter, onLeave }: {
+  unit: (typeof UNITS)[number]
+  anchor: DOMRect
+  state: 'done' | 'active' | 'locked'
+  lessonsDone: number
+  mastery: number
+  onEnter: () => void
+  onLeave: () => void
+}) {
+  const W = 300, GAP = 14, EST_H = 230
+  const flip = anchor.right + GAP + W > window.innerWidth - 8
+  const left = flip ? anchor.left - GAP - W : anchor.right + GAP
+  const top = Math.max(8, Math.min(anchor.top + anchor.height / 2 - EST_H / 2, window.innerHeight - EST_H - 8))
+  return (
+    <div
+      onMouseEnter={onEnter}
+      onMouseLeave={onLeave}
+      onMouseDown={e => e.stopPropagation()}
+      onClick={e => e.stopPropagation()}
+      style={{
+        ...GLASS, position: 'fixed', left, top, width: W, zIndex: 40,
+        borderRadius: 16, padding: 18,
+        transformOrigin: flip ? 'right center' : 'left center',
+        animation: 'popIn 150ms ease-out',
+      }}
+    >
+      <div style={{ fontSize: 17, fontWeight: 900, color: 'var(--text-primary)', marginBottom: 6 }}>{unit.name}</div>
+      <div style={{ fontSize: 12, color: 'var(--text-secondary)', lineHeight: 1.6, marginBottom: 12 }}>{unit.description}</div>
+      <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 11, fontFamily: MONO, color: 'var(--text-secondary)', marginBottom: 6 }}>
+        <span>Lessons complete</span>
+        <span style={{ color: 'var(--text-primary)', fontWeight: 700 }}>{lessonsDone}/{unit.subUnits.length}</span>
+      </div>
+      <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 11, fontFamily: MONO, color: 'var(--text-secondary)', marginBottom: 12 }}>
+        <span>Mastery</span>
+        <span style={{ color: 'var(--text-primary)', fontWeight: 700 }}>{mastery}%</span>
+      </div>
+      <div style={{ fontSize: 11, fontFamily: MONO, color: state === 'locked' ? '#FF8A9B' : 'var(--cyan)', lineHeight: 1.5 }}>
+        {state === 'locked' ? '🔒 ' : '⚡ '}{unit.unlockNote}
+      </div>
+    </div>
+  )
+}
+
+function MoonIcon({ size = 12 }: { size?: number }) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 10 10" aria-hidden style={{ flexShrink: 0 }}>
+      <defs>
+        <radialGradient id="moon-icon" cx="35%" cy="30%" r="75%">
+          <stop offset="0%" stopColor="#E3E5EC" />
+          <stop offset="60%" stopColor="#A9ADBA" />
+          <stop offset="100%" stopColor="#5E6272" />
+        </radialGradient>
+      </defs>
+      <circle cx="5" cy="5" r="4.5" fill="url(#moon-icon)" />
+    </svg>
+  )
+}
+
+function LessonPanel({ open, lesson, visual, cardIdx, setCardIdx, onEnter, onLeave, onExplore }: {
+  open: boolean
+  lesson: { id: number; name: string } | undefined
+  visual: { state: 'done' | 'active' | 'locked' | 'newly-unlocked'; stars: number } | null
+  cardIdx: number
+  setCardIdx: React.Dispatch<React.SetStateAction<number>>
+  onEnter: () => void
+  onLeave: () => void
+  onExplore: () => void
+}) {
+  const explorer = lesson ? EXPLORERS[lesson.id] : undefined
+  const locked = visual?.state === 'locked'
+  const stars = visual?.stars ?? 0
+  const starRow = (
+    <span style={{ fontSize: 20, letterSpacing: 3, color: '#FFD84D' }}>
+      {[1, 2, 3].map(n => (n <= stars ? '★' : '☆')).join('')}
+    </span>
+  )
+  const story = explorer?.cards?.find(c => c.kind === 'story')
+  const status = locked ? '🔒 Locked — finish the previous lesson (2★) to unlock'
+    : visual?.state === 'done' ? '✓ Completed'
+    : visual?.state === 'active' ? '▶ In progress' : '🔓 Ready to start'
+
+  const label = (t: string) => (
+    <div style={{ fontSize: 10, fontFamily: MONO, letterSpacing: 1.5, color: 'var(--text-muted)', marginBottom: 10 }}>{t}</div>
+  )
+  const body = { fontSize: 14, color: 'var(--text-secondary)', lineHeight: 1.7 } as const
+
+  let card: React.ReactNode = null
+  if (lesson) {
+    if (cardIdx === 0) card = (
+      <>
+        {label('OVERVIEW')}
+        <div style={{ fontSize: 22, fontWeight: 900, color: 'var(--text-primary)', marginBottom: 12 }}>{lesson.name}</div>
+        <div style={{ marginBottom: 14 }}>{starRow}</div>
+        <div style={body}>
+          {explorer ? `You'll learn ${lesson.name.toLowerCase()} by experimenting hands-on.` : `You'll learn the core ideas behind ${lesson.name.toLowerCase()}.`}
+        </div>
+      </>
+    )
+    else if (cardIdx === 1) card = (
+      <>
+        {label('REAL-WORLD SCENARIO')}
+        {story && story.kind === 'story' ? (
+          <>
+            <div style={body}>{story.body}</div>
+            {story.question && <div style={{ ...body, color: 'var(--cyan)', marginTop: 12 }}>{story.question}</div>}
+          </>
+        ) : <div style={{ ...body, fontStyle: 'italic' }}>Coming soon</div>}
+      </>
+    )
+    else if (cardIdx === 2) card = (
+      <>
+        {label('KEY IDEA')}
+        <div style={{ fontSize: 17, fontFamily: MONO, color: 'var(--text-primary)', lineHeight: 1.6 }}>
+          {explorer?.keyIdea ?? lesson.name}
+        </div>
+      </>
+    )
+    else card = (
+      <>
+        {label('YOUR PROGRESS')}
+        <div style={{ marginBottom: 14 }}>{starRow}</div>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 12, fontSize: 13, color: 'var(--text-secondary)', fontFamily: SANS }}>
+          <MoonIcon size={14} />
+          <span>Moons = stars earned</span>
+        </div>
+        <div style={body}>{status}</div>
+      </>
+    )
+  }
+
+  const arrow = (dir: -1 | 1) => {
+    const disabled = dir === -1 ? cardIdx === 0 : cardIdx === LESSON_CARD_COUNT - 1
+    return (
+      <button
+        onClick={() => setCardIdx(i => Math.max(0, Math.min(LESSON_CARD_COUNT - 1, i + dir)))}
+        disabled={disabled}
+        aria-label={dir === -1 ? 'Previous card' : 'Next card'}
+        style={{
+          width: 32, height: 32, borderRadius: '50%', border: '1px solid var(--border-hi)',
+          background: 'transparent', color: 'var(--text-primary)', fontSize: 14,
+          opacity: disabled ? 0.3 : 1, cursor: disabled ? 'default' : 'pointer',
+        }}
+      >{dir === -1 ? '←' : '→'}</button>
+    )
+  }
+
+  return (
+    <div
+      onMouseEnter={onEnter}
+      onMouseLeave={onLeave}
+      onMouseDown={e => e.stopPropagation()}
+      onClick={e => e.stopPropagation()}
+      style={{
+        ...GLASS, position: 'absolute', top: 0, right: 0, bottom: 0, width: 380, zIndex: 25,
+        borderRadius: '16px 0 0 16px', padding: 24, display: 'flex', flexDirection: 'column',
+        transform: open ? 'translateX(0)' : 'translateX(24px)',
+        opacity: open ? 1 : 0,
+        pointerEvents: open ? 'auto' : 'none',
+        transition: 'transform 200ms ease-out, opacity 200ms ease-out',
+        cursor: 'default',
+      }}
+    >
+      <div style={{ flex: 1, overflowY: 'auto' }}>{card}</div>
+      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', margin: '16px 0' }}>
+        {arrow(-1)}
+        <div style={{ display: 'flex', gap: 8 }}>
+          {Array.from({ length: LESSON_CARD_COUNT }, (_, i) => (
+            <button key={i} onClick={() => setCardIdx(i)} aria-label={`Card ${i + 1}`} style={{
+              width: 8, height: 8, padding: 0, borderRadius: '50%', border: 'none', cursor: 'pointer',
+              background: i === cardIdx ? 'var(--cyan)' : 'rgba(255,255,255,0.25)',
+            }} />
+          ))}
+        </div>
+        {arrow(1)}
+      </div>
+      <button
+        onClick={onExplore}
+        disabled={locked}
+        style={{
+          width: '100%', padding: 14, borderRadius: 999, border: 'none',
+          background: locked ? 'var(--border)' : 'var(--cyan)',
+          color: locked ? 'var(--text-muted)' : 'var(--bg-base)',
+          fontSize: 14, fontWeight: 900, letterSpacing: 1, fontFamily: MONO,
+          cursor: locked ? 'not-allowed' : 'pointer',
+        }}
+      >{locked ? '🔒 Locked' : 'Explore →'}</button>
+    </div>
+  )
+}
+
 function GalaxyPageInner() {
   const router = useRouter()
   const svgRef = useRef<SVGSVGElement>(null)
 
-  const [selectedUnit, setSelectedUnit] = useState<number | null>(null)
-  const [selectedSubUnit, setSelectedSubUnit] = useState<number | null>(null)
+  const [hoveredUnit, setHoveredUnit] = useState<number | null>(null)
   const [zoomedUnit, setZoomedUnit] = useState<number | null>(null)
   const [isZooming, setIsZooming] = useState(false)
   const [showBossAnimation, setShowBossAnimation] = useState(false)
@@ -304,6 +520,43 @@ function GalaxyPageInner() {
   const [pan, setPan] = useState({ x: -10, y: -10 })
   const [isDragging, setIsDragging] = useState(false)
   const dragStart = useRef({ x: 0, y: 0, panX: 0, panY: 0 })
+
+  // Hover intent for the outer-galaxy unit popup and the inner-galaxy lesson panel
+  const unitHover = useHoverIntent<number>()
+  const lessonHover = useHoverIntent<number>()
+  const [unitAnchor, setUnitAnchor] = useState<DOMRect | null>(null)
+  const [cardIdx, setCardIdx] = useState(0)
+  const [hasDragged, setHasDragged] = useState(false)
+  const [legendOpen, setLegendOpen] = useState(true)
+  const [isTouch, setIsTouch] = useState(false)
+  const lastLessonId = useRef<number | null>(null)
+
+  useEffect(() => {
+    const mq = window.matchMedia('(hover: none)')
+    setIsTouch(mq.matches)
+    const onChange = (e: MediaQueryListEvent) => setIsTouch(e.matches)
+    mq.addEventListener('change', onChange)
+    return () => mq.removeEventListener('change', onChange)
+  }, [])
+
+  // Show the first card whenever a different lesson is previewed
+  useEffect(() => {
+    if (lessonHover.active !== null) {
+      lastLessonId.current = lessonHover.active
+      setCardIdx(0)
+    }
+  }, [lessonHover.active])
+
+  // Left/right arrow keys flip preview cards while the panel is open
+  useEffect(() => {
+    if (lessonHover.active === null) return
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'ArrowRight') setCardIdx(i => Math.min(LESSON_CARD_COUNT - 1, i + 1))
+      else if (e.key === 'ArrowLeft') setCardIdx(i => Math.max(0, i - 1))
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [lessonHover.active])
 
   const searchParams = useSearchParams()
   const unlockedParam = searchParams.get('unlocked')
@@ -390,8 +643,7 @@ function GalaxyPageInner() {
     setIsZooming(true)
     setTimeout(() => {
       setZoomedUnit(enterId)
-      setSelectedUnit(null)
-      setSelectedSubUnit(null)
+      setHoveredUnit(null)
       setIsZooming(false)
       setPan({ x: -10, y: -10 })
     }, 1200)
@@ -399,12 +651,7 @@ function GalaxyPageInner() {
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
-  const activeUnit = UNITS.find(u => u.id === selectedUnit)
   const zoomedUnitData = UNITS.find(u => u.id === zoomedUnit)
-  const activeSubUnit = zoomedUnitData?.subUnits.find(s => s.id === selectedSubUnit)
-  const activeSubUnitVisual = activeSubUnit
-    ? getLessonVisualState(activeSubUnit.id, userStars, activeSubUnit.state)
-    : null
 
   // Derive unit-level done/active/locked from real lesson stars + boss completion
   const unitDone: Record<number, boolean> = {}
@@ -419,8 +666,7 @@ function GalaxyPageInner() {
     if ((UNIT_PREREQS[uid] || []).every(p => unitDone[p])) return 'active'
     return 'locked'
   }
-  const activeUnitDynState = activeUnit ? getUnitDynState(activeUnit.id) : 'locked'
-  const activeUnitMastery = activeUnit ? getUnitMasteryPct(activeUnit, userStars) : 0
+  const popupUnit = !zoomedUnit && unitHover.active !== null ? UNITS.find(u => u.id === unitHover.active) : undefined
 
   // Constellation layout for the current zoomed unit (undefined → hub-and-spoke fallback)
   const constellation = zoomedUnit ? UNIT_CONSTELLATIONS[zoomedUnit] : undefined
@@ -443,8 +689,18 @@ function GalaxyPageInner() {
       })
     : false
 
+  const lessonsDoneCount = zoomedUnitData
+    ? zoomedUnitData.subUnits.filter(s => getLessonVisualState(s.id, userStars, s.state).state === 'done').length
+    : 0
+
   // Boss ring radius — wraps the entire constellation
   const BOSS_RING_RADIUS = 38
+
+  // Same destinations as before: explorer lessons go to /explore, others to /learn
+  const openLesson = (lessonId: number) => {
+    if (hasExplorer(lessonId)) router.push(`/explore/${zoomedUnit}/${lessonId}`)
+    else router.push(`/learn/${zoomedUnit}/${lessonId}`)
+  }
 
   const handleEnterUnit = (unit: (typeof UNITS)[number]) => {
     const everVisited = unit.subUnits.some(s => (userStars[s.id] || 0) > 0)
@@ -456,8 +712,8 @@ function GalaxyPageInner() {
     setIsZooming(true)
     setTimeout(() => {
       setZoomedUnit(unit.id)
-      setSelectedUnit(null)
-      setSelectedSubUnit(null)
+      unitHover.close()
+      setHoveredUnit(null)
       setIsZooming(false)
       setPan({ x: -10, y: -10 })
     }, 1200)
@@ -468,8 +724,8 @@ function GalaxyPageInner() {
     setShowBossAnimation(false)
     setTimeout(() => {
       setZoomedUnit(null)
-      setSelectedUnit(null)
-      setSelectedSubUnit(null)
+      lessonHover.close()
+      setHoveredUnit(null)
       setIsZooming(false)
     }, 800)
   }
@@ -482,6 +738,7 @@ function GalaxyPageInner() {
 
   const handleMouseMove = (e: React.MouseEvent) => {
     if (!isDragging) return
+    if (!hasDragged) setHasDragged(true)
     const dx = (e.clientX - dragStart.current.x) * 0.12
     const dy = (e.clientY - dragStart.current.y) * 0.12
     setPan({ x: dragStart.current.panX - dx, y: dragStart.current.panY - dy })
@@ -494,59 +751,51 @@ function GalaxyPageInner() {
       <Sidebar />
       <main style={{ marginLeft: 'var(--sidebar-width)', flex: 1, display: 'flex', flexDirection: 'column' }}>
         <TopBar
-          title={zoomedUnit ? `${zoomedUnitData?.name.toUpperCase()} — CONSTELLATION` : 'PARALLAX GALAXY'}
+          sans
+          title={zoomedUnit ? (zoomedUnitData?.name ?? '') : 'Parallax galaxy'}
+          subtitle={zoomedUnitData ? `Unit ${zoomedUnitData.id} · ${lessonsDoneCount} of ${zoomedUnitData.subUnits.length} lessons complete` : undefined}
           activeTab="Energy"
         />
 
-        <div className="galaxy-split" style={{ flex: 1, display: 'grid', gridTemplateColumns: '1fr 320px' }}>
+        <div style={{ flex: 1, display: 'flex', flexDirection: 'column', minHeight: 0 }}>
 
           {/* ── LEFT: STAR MAP CANVAS ── */}
           <div style={{
-            position: 'relative', overflow: 'hidden',
-            background: 'radial-gradient(ellipse at 50% 50%, #0D0A2A 0%, #07080F 100%)',
-            borderRight: '1px solid var(--border)',
+            position: 'relative', overflow: 'hidden', flex: 1,
+            background: 'linear-gradient(to bottom, #0B1026 0%, #1A1F4D 100%)',
             cursor: isDragging ? 'grabbing' : 'grab',
           }}
             onMouseDown={handleMouseDown}
             onMouseMove={handleMouseMove}
             onMouseUp={handleMouseUp}
             onMouseLeave={handleMouseUp}
+            onClick={() => { if (isTouch) { unitHover.close(); lessonHover.close() } }}
           >
+
+            {/* Star field background — rendered at z=0 behind everything */}
+            <StarField />
 
             {/* Back button */}
             {zoomedUnit && (
-              <button onClick={handleExitUnit} style={{
+              <button onClick={handleExitUnit} className="gx-pill" style={{
                 position: 'absolute', top: 16, left: 16, zIndex: 20,
-                background: 'var(--bg-surface-hi)', border: '1px solid var(--border-hi)',
-                borderRadius: 4, padding: '8px 16px', color: 'var(--cyan)',
-                fontSize: 11, fontFamily: 'JetBrains Mono, monospace',
-                cursor: 'pointer', letterSpacing: 1,
-              }}>← OUTER GALAXY</button>
+                background: 'rgba(255,255,255,0.06)', border: '1px solid var(--border-hi)',
+                borderRadius: 999, padding: '8px 16px', color: 'var(--text-primary)',
+                fontSize: 13, fontWeight: 500, fontFamily: SANS, letterSpacing: 'normal',
+                cursor: 'pointer',
+              }}>← All units</button>
             )}
 
-            {/* Drag hint */}
+            {/* Drag hint — fades out after the first drag */}
             <div style={{
-              position: 'absolute', top: 16, right: 16, zIndex: 20,
-              fontSize: 10, color: 'var(--text-muted)',
-              fontFamily: 'JetBrains Mono, monospace', letterSpacing: 1,
+              position: 'absolute', top: 16, right: 16, zIndex: 20, pointerEvents: 'none',
+              padding: '5px 12px', borderRadius: 999,
+              background: 'rgba(255,255,255,0.05)', border: '1px solid var(--border)',
+              fontSize: 12, color: 'var(--text-muted)', fontFamily: SANS, letterSpacing: 'normal',
+              opacity: hasDragged ? 0 : 0.8, transition: 'opacity 600ms ease',
             }}>
-              DRAG TO EXPLORE
+              Drag to explore
             </div>
-
-            {/* Twinkling stars */}
-            {Array.from({ length: 60 }).map((_, i) => (
-              <div key={i} style={{
-                position: 'absolute',
-                left: `${(i * 37 + 11) % 100}%`,
-                top: `${(i * 53 + 7) % 100}%`,
-                width: i % 5 === 0 ? 2 : 1, height: i % 5 === 0 ? 2 : 1,
-                borderRadius: '50%', background: 'white',
-                opacity: 0.08 + (i % 5) * 0.04,
-                animation: `twinkle ${2 + (i % 3)}s ease-in-out infinite`,
-                animationDelay: `${(i % 4) * 0.5}s`,
-                pointerEvents: 'none',
-              }} />
-            ))}
 
             {/* Boss appearing animation overlay */}
             {showBossAnimation && (
@@ -593,11 +842,11 @@ function GalaxyPageInner() {
             >
               <defs>
                 {/* Glow filters */}
-                <filter id="glow-cyan">
+                <filter id="glow-cyan" x="-50%" y="-50%" width="200%" height="200%">
                   <feGaussianBlur stdDeviation="1.5" result="blur" />
                   <feMerge><feMergeNode in="blur" /><feMergeNode in="SourceGraphic" /></feMerge>
                 </filter>
-                <filter id="glow-red">
+                <filter id="glow-red" x="-50%" y="-50%" width="200%" height="200%">
                   <feGaussianBlur stdDeviation="2" result="blur" />
                   <feMerge><feMergeNode in="blur" /><feMergeNode in="SourceGraphic" /></feMerge>
                 </filter>
@@ -631,17 +880,30 @@ function GalaxyPageInner() {
                   {UNITS.map(unit => {
                     const dynState = getUnitDynState(unit.id)
                     const isNewlyUnlocked = newlyUnlockedUnits.has(unit.id)
-                    const isSelected = selectedUnit === unit.id
+                    const isHovered = hoveredUnit === unit.id
                     const color = isNewlyUnlocked ? '#00FF88' : stateColor(dynState)
                     return (
                       <g key={unit.id}
                         style={{ cursor: dynState === 'locked' ? 'default' : 'pointer' }}
+                        onMouseEnter={(e) => {
+                          setHoveredUnit(unit.id)
+                          if (isTouch) return
+                          setUnitAnchor(e.currentTarget.querySelector('[data-anchor]')?.getBoundingClientRect() ?? null)
+                          unitHover.enter(unit.id)
+                        }}
+                        onMouseLeave={() => { setHoveredUnit(null); if (!isTouch) unitHover.leave() }}
                         onClick={(e) => {
                           e.stopPropagation()
-                          if (dynState !== 'locked') setSelectedUnit(unit.id === selectedUnit ? null : unit.id)
+                          // Touch: first tap previews, second tap on the same node enters
+                          if (isTouch && unitHover.active !== unit.id) {
+                            setUnitAnchor(e.currentTarget.querySelector('[data-anchor]')?.getBoundingClientRect() ?? null)
+                            unitHover.open(unit.id)
+                            return
+                          }
+                          if (dynState !== 'locked') handleEnterUnit(unit)
                         }}
                       >
-                        {isSelected && unit.unlocks.map(uid => {
+                        {isHovered && unit.unlocks.map(uid => {
                           const target = UNITS.find(u => u.id === uid)
                           if (!target) return null
                           return (
@@ -652,30 +914,19 @@ function GalaxyPageInner() {
                             />
                           )
                         })}
-                        {(isSelected || dynState === 'active' || isNewlyUnlocked) && (
-                          <circle cx={unit.x} cy={unit.y} r={isSelected ? 8 : 7}
+                        {(isHovered || dynState === 'active' || isNewlyUnlocked) && (
+                          <circle cx={unit.x} cy={unit.y} r={isHovered ? 8 : 7}
                             fill="none" stroke={color} strokeWidth="0.5" strokeOpacity="0.3"
                             style={{ animation: isNewlyUnlocked ? 'unlock-glow 1s ease-in-out 4' : 'pulse-glow 2s ease-in-out infinite' }}
                           />
                         )}
-                        <circle cx={unit.x} cy={unit.y} r={5.5}
-                          fill={dynState === 'locked' ? '#0F1120' : `${color}22`}
-                          stroke={color} strokeWidth={isSelected ? 1 : 0.5}
-                          filter={dynState !== 'locked' ? 'url(#glow-cyan)' : undefined}
+                        <UnitGalaxy
+                          unitId={unit.id} cx={unit.x} cy={unit.y} r={5.5}
+                          type={unit.galaxyType} name={unit.name}
+                          state={dynState} hovered={isHovered}
                         />
-                        <text x={unit.x} y={unit.y + 1}
-                          textAnchor="middle" dominantBaseline="middle"
-                          fontSize="3.5" fill={color} fontWeight="bold"
-                        >
-                          {dynState === 'done' ? '✓' : isNewlyUnlocked ? '🔓' : dynState === 'active' ? '⚡' : '🔒'}
-                        </text>
-                        <text x={unit.x} y={unit.y + 9}
-                          textAnchor="middle" fontSize="2.8"
-                          fill={dynState === 'locked' ? '#3D4266' : '#E8EEFF'}
-                          fontFamily="JetBrains Mono, monospace"
-                        >
-                          {unit.name}
-                        </text>
+                        {/* Transparent hit area — same size as the old node circle */}
+                        <circle cx={unit.x} cy={unit.y} r={5.5} data-anchor fill="transparent" stroke="none" />
                         {dynState !== 'locked' && unit.unlocks.length > 0 && (
                           <g>
                             <rect x={unit.x + 4} y={unit.y - 9}
@@ -708,14 +959,27 @@ function GalaxyPageInner() {
                     filter={allLessonsDone ? 'url(#glow-red)' : undefined}
                   />
 
-                  {/* Boss crown label on ring */}
-                  <text x="50" y={50 - BOSS_RING_RADIUS - 2}
-                    textAnchor="middle" fontSize="3"
-                    fill={allLessonsDone ? '#FF0044' : '#3D4266'}
-                    fontFamily="JetBrains Mono, monospace" fontWeight="bold"
-                  >
-                    {allLessonsDone ? '👑 BOSS UNLOCKED — TAP TO FIGHT' : '[ COMPLETE ALL LESSONS TO UNLOCK BOSS ]'}
-                  </text>
+                  {/* Boss pill on the ring */}
+                  {(() => {
+                    const w = allLessonsDone ? 36 : 54, h = 6.2
+                    const y = 50 - BOSS_RING_RADIUS
+                    return (
+                      <g className={allLessonsDone ? 'gx-boss-pill' : undefined}
+                        style={{ cursor: allLessonsDone ? 'pointer' : 'default', opacity: allLessonsDone ? 1 : 0.55 }}
+                        onClick={allLessonsDone ? (e) => { e.stopPropagation(); setShowBossAnimation(true) } : undefined}
+                      >
+                        <rect x={50 - w / 2} y={y - h / 2} width={w} height={h} rx={h / 2}
+                          fill={allLessonsDone ? 'rgba(255,0,68,0.22)' : 'rgba(20,24,48,0.9)'}
+                          stroke={allLessonsDone ? '#FF4D73' : '#3D4266'} strokeWidth="0.3"
+                          filter={allLessonsDone ? 'url(#glow-red)' : undefined} />
+                        <text x="50" y={y + 0.2} textAnchor="middle" dominantBaseline="middle" fontSize="2.7"
+                          fill={allLessonsDone ? '#FFE3E9' : '#8B91B5'} fontFamily={SANS} fontWeight="600"
+                          style={{ pointerEvents: 'none', letterSpacing: 'normal' }}>
+                          {allLessonsDone ? 'Boss unlocked · Fight' : 'Boss locked · Finish all lessons'}
+                        </text>
+                      </g>
+                    )
+                  })()}
 
                   {/* Clickable boss ring trigger */}
                   {allLessonsDone && (
@@ -783,7 +1047,6 @@ function GalaxyPageInner() {
                   {/* Sub-unit nodes */}
                   {zoomedUnitData.subUnits.map((sub, index) => {
                     const pos = subPositions[index]
-                    const isSelected = selectedSubUnit === sub.id
                     const isCenter = !constellation && index === 0
                     // Derive effective state from real Supabase stars + sequential unlock logic
                     const { state: effectiveState, stars: realStars } = getLessonVisualState(sub.id, userStars, sub.state)
@@ -793,14 +1056,21 @@ function GalaxyPageInner() {
 
                     return (
                       <g key={sub.id}
+                        className="cb-node"
                         style={{ cursor: effectiveState === 'locked' ? 'default' : 'pointer' }}
+                        onMouseEnter={() => { if (!isTouch) lessonHover.enter(sub.id) }}
+                        onMouseLeave={() => { if (!isTouch) lessonHover.leave() }}
                         onClick={(e) => {
                           e.stopPropagation()
-                          if (effectiveState !== 'locked') {
-                            setSelectedSubUnit(sub.id === selectedSubUnit ? null : sub.id)
+                          // Touch: first tap previews, second tap on the same node opens it
+                          if (isTouch && lessonHover.active !== sub.id) {
+                            lessonHover.open(sub.id)
+                            return
                           }
+                          if (effectiveState !== 'locked') openLesson(sub.id)
                         }}
                       >
+                        {/* Transparent hit-area — keeps click target large; unchanged. */}
                         <circle
                           cx={pos.x}
                           cy={pos.y}
@@ -808,58 +1078,19 @@ function GalaxyPageInner() {
                           fill="transparent"
                           stroke="none"
                         />
-                        {/* Glow ring */}
-                        {(isSelected || effectiveState === 'active') && (
-                          <circle cx={pos.x} cy={pos.y} r={nodeRadius + 3}
-                            fill="none" stroke={color} strokeWidth="0.5" strokeOpacity="0.3"
-                            style={{ animation: 'pulse-glow 2s ease-in-out infinite' }}
-                          />
-                        )}
-
-                        {/* Node circle */}
-                        <circle cx={pos.x} cy={pos.y} r={nodeRadius}
-                          fill={effectiveState === 'locked' ? '#0F1120' : `${color}22`}
-                          stroke={color}
-                          strokeWidth={isSelected ? 1 : isCenter ? 0.8 : 0.5}
-                          strokeDasharray={isIntermediate ? '1 0.5' : 'none'}
-                          filter={effectiveState !== 'locked' ? 'url(#glow-cyan)' : undefined}
+                        <CelestialBody
+                          lessonId={sub.id}
+                          cx={pos.x}
+                          cy={pos.y}
+                          r={nodeRadius}
+                          color={color}
+                          state={effectiveState}
+                          stars={realStars}
+                          index={index}
+                          lessonName={sub.name}
+                          isIntermediate={isIntermediate}
+                          isCenter={isCenter}
                         />
-
-                        {/* Center node has a special ring */}
-                        {isCenter && effectiveState !== 'locked' && (
-                          <circle cx={pos.x} cy={pos.y} r={nodeRadius + 1.5}
-                            fill="none" stroke={color}
-                            strokeWidth="0.3" strokeOpacity="0.4"
-                          />
-                        )}
-
-                        {/* Icon */}
-                        <text x={pos.x} y={pos.y + 1}
-                          textAnchor="middle" dominantBaseline="middle"
-                          fontSize={isCenter ? 4 : 3}
-                          fill={color} fontWeight="bold"
-                        >
-                          {effectiveState === 'done' ? '✓' : effectiveState === 'newly-unlocked' ? '🔓' : effectiveState === 'active' ? '⚡' : isIntermediate ? '↗' : '🔒'}
-                        </text>
-
-                        {/* Label — pushed further out for outer nodes */}
-                        <text
-                          x={pos.x}
-                          y={pos.y + nodeRadius + (isCenter ? 4 : 3) + 2}
-                          textAnchor="middle" fontSize="2.6"
-                          fill={effectiveState === 'locked' ? '#3D4266' : '#E8EEFF'}
-                          fontFamily="JetBrains Mono, monospace"
-                        >
-                          {sub.name}
-                        </text>
-
-                        {/* Type tag for intermediate */}
-                        {isIntermediate && effectiveState !== 'locked' && (
-                          <text x={pos.x} y={pos.y + nodeRadius + 8}
-                            textAnchor="middle" fontSize="2"
-                            fill={color} fontFamily="JetBrains Mono, monospace"
-                          >[ BRIDGE ]</text>
-                        )}
                       </g>
                     )
                   })}
@@ -869,192 +1100,74 @@ function GalaxyPageInner() {
 
             {/* Legend */}
             {zoomedUnit && (
-              <div style={{ position: 'absolute', bottom: 56, left: 16, display: 'flex', gap: 16 }}>
-                {[
-                  { color: '#00F0FF', label: 'Lesson' },
-                  { color: '#FF6B2B', label: 'Bridge' },
-                  { color: '#FF0044', label: 'Boss Ring' },
-                ].map(item => (
-                  <div key={item.label} style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-                    <div style={{ width: 8, height: 8, borderRadius: '50%', background: item.color, boxShadow: `0 0 6px ${item.color}` }} />
-                    <span style={{ fontSize: 10, color: 'var(--text-muted)', fontFamily: 'JetBrains Mono, monospace' }}>{item.label}</span>
-                  </div>
-                ))}
-              </div>
-            )}
-
-            {/* Bottom bar */}
-            <div className="galaxy-footer-bar" style={{
-              position: 'absolute', bottom: 0, left: 0, right: 0,
-              borderTop: '1px solid var(--border)', padding: '10px 24px',
-              display: 'flex', alignItems: 'center',
-            }}>
-              <div>
-                <div style={{ fontSize: 10, color: 'var(--text-muted)', fontFamily: 'JetBrains Mono, monospace', letterSpacing: 1 }}>Navigation Vector</div>
-                <div style={{ fontSize: 11, color: 'var(--text-secondary)', fontFamily: 'JetBrains Mono, monospace' }}>
-                  {zoomedUnit ? `Unit ${zoomedUnit} · ${zoomedUnitData?.subUnits.filter(s => getLessonVisualState(s.id, userStars, s.state).state === 'done').length}/${zoomedUnitData?.subUnits.length} lessons complete` : 'Galactic Coordinate: 42.08.192'}
-                </div>
-              </div>
-            </div>
-          </div>
-
-          {/* ── RIGHT: DETAIL PANEL ── */}
-          <div style={{ display: 'flex', flexDirection: 'column', background: 'var(--bg-surface)', borderLeft: '1px solid var(--border)' }}>
-
-            {/* Outer galaxy — unit detail */}
-            {!zoomedUnit && activeUnit && (
-              <div style={{ padding: 28, display: 'flex', flexDirection: 'column', height: '100%' }}>
-                <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 12 }}>
-                  <div style={{ background: 'var(--cyan-dim)', border: '1px solid var(--cyan)', borderRadius: 20, padding: '4px 12px', fontSize: 11, color: 'var(--cyan)', fontFamily: 'JetBrains Mono, monospace' }}>
-                    Physics Unit
-                  </div>
-                  <div style={{ fontSize: 11, color: 'var(--text-muted)', fontFamily: 'JetBrains Mono, monospace' }}>
-                    {activeUnit.subUnits.length} lessons
-                  </div>
-                </div>
-                <h2 style={{ fontSize: 24, fontWeight: 900, color: 'var(--text-primary)', marginBottom: 16 }}>{activeUnit.name}</h2>
-                <div className="glass-card" style={{ padding: 20, marginBottom: 16 }}>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: 20 }}>
-                    <div style={{ position: 'relative', width: 80, height: 80, flexShrink: 0 }}>
-                      <svg viewBox="0 0 80 80" width="80" height="80">
-                        <circle cx="40" cy="40" r="32" fill="none" stroke="var(--border)" strokeWidth="6" />
-                        <circle cx="40" cy="40" r="32" fill="none"
-                          stroke={stateColor(activeUnitDynState)} strokeWidth="6" strokeLinecap="round"
-                          strokeDasharray={`${2 * Math.PI * 32}`}
-                          strokeDashoffset={`${2 * Math.PI * 32 * (1 - activeUnitMastery / 100)}`}
-                          transform="rotate(-90 40 40)"
-                          style={{ transition: 'stroke-dashoffset 1s ease' }}
-                        />
-                      </svg>
-                      <div style={{ position: 'absolute', inset: 0, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center' }}>
-                        <div style={{ fontSize: 16, fontWeight: 900, color: 'var(--text-primary)' }}>{activeUnitMastery}%</div>
-                        <div style={{ fontSize: 8, color: 'var(--text-muted)', fontFamily: 'JetBrains Mono, monospace' }}>Mastery</div>
-                      </div>
-                    </div>
-                    <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-                      {[
-                        { label: 'Concepts Learnt', value: activeUnit.concepts },
-                        { label: 'Labs Completed', value: activeUnit.labs },
-                        { label: 'Assessment Score', value: `${activeUnit.assessment}%` },
-                      ].map(stat => (
-                        <div key={stat.label} style={{ display: 'flex', justifyContent: 'space-between', gap: 16 }}>
-                          <span style={{ fontSize: 11, color: 'var(--text-secondary)' }}>{stat.label}</span>
-                          <span style={{ fontSize: 11, fontWeight: 700, color: 'var(--text-primary)', fontFamily: 'JetBrains Mono, monospace' }}>{stat.value}</span>
-                        </div>
-                      ))}
-                    </div>
-                  </div>
-                </div>
-                <div style={{ fontSize: 13, color: 'var(--text-secondary)', lineHeight: 1.7, marginBottom: 12 }}>{activeUnit.description}</div>
-                <div style={{ marginBottom: 16 }}>
-                  <div style={{ fontSize: 12, fontWeight: 700, color: 'var(--text-primary)', marginBottom: 10, fontFamily: 'JetBrains Mono, monospace', letterSpacing: 1 }}>LESSONS IN THIS UNIT</div>
-                  <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-                    {activeUnit.subUnits.map(sub => {
-                      const { state: subEffectiveState, stars: subRealStars } = getLessonVisualState(sub.id, userStars, sub.state)
-                      return (
-                      <div key={sub.id} style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '6px 10px', background: 'var(--bg-surface-hi)', borderRadius: 4, border: `1px solid ${subEffectiveState === 'locked' ? 'var(--border)' : typeColor(sub.type) + '44'}` }}>
-                        <div style={{ width: 6, height: 6, borderRadius: '50%', background: subEffectiveState === 'locked' ? 'var(--border-hi)' : typeColor(sub.type), flexShrink: 0 }} />
-                        <span style={{ fontSize: 11, color: subEffectiveState === 'locked' ? 'var(--text-muted)' : 'var(--text-primary)', flex: 1 }}>{sub.name}</span>
-                        <span style={{ fontSize: 9, color: typeColor(sub.type), fontFamily: 'JetBrains Mono, monospace' }}>
-                          {subEffectiveState === 'done' ? '✓' : subEffectiveState === 'active' ? '▶' : '🔒'}
-                        </span>
-                      </div>
-                      )
-                    })}
-                  </div>
-                </div>
-                <div style={{ background: 'var(--cyan-dim)', border: '1px solid var(--cyan)', borderRadius: 4, padding: '10px 14px', marginBottom: 16, fontSize: 11, color: 'var(--cyan)', fontFamily: 'JetBrains Mono, monospace' }}>
-                  ⚡ {activeUnit.unlockNote}
-                </div>
-                <button onClick={() => handleEnterUnit(activeUnit)} style={{
-                  width: '100%', padding: '14px',
-                  background: activeUnitDynState === 'locked' ? 'var(--border)' : 'var(--cyan)',
-                  border: 'none', borderRadius: 4,
-                  color: activeUnitDynState === 'locked' ? 'var(--text-muted)' : 'var(--bg-base)',
-                  fontSize: 14, fontWeight: 900, letterSpacing: 2,
-                  fontFamily: 'JetBrains Mono, monospace',
-                  cursor: activeUnitDynState === 'locked' ? 'not-allowed' : 'pointer',
-                  boxShadow: activeUnitDynState !== 'locked' ? '0 0 20px var(--cyan-glow)' : 'none',
+              <div
+                onMouseDown={e => e.stopPropagation()}
+                onClick={e => e.stopPropagation()}
+                style={{
+                  position: 'absolute', bottom: 16, left: 16, zIndex: 20,
+                  background: 'rgba(20,24,48,0.8)', backdropFilter: 'blur(10px)', WebkitBackdropFilter: 'blur(10px)',
+                  border: '1px solid rgba(255,255,255,0.08)', borderRadius: 14,
+                  padding: legendOpen ? '10px 14px' : '6px 12px', fontFamily: SANS, cursor: 'default',
                 }}>
-                  {activeUnitDynState === 'locked' ? '🔒 LOCKED' : 'ENTER UNIT →'}
+                <button onClick={() => setLegendOpen(o => !o)} aria-expanded={legendOpen} style={{
+                  display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 14, width: '100%',
+                  background: 'none', border: 'none', padding: 0, cursor: 'pointer',
+                  color: 'var(--text-secondary)', fontSize: 12, fontWeight: 600, fontFamily: SANS,
+                }}>
+                  <span>Legend</span><span aria-hidden>{legendOpen ? '–' : '+'}</span>
                 </button>
+                {legendOpen && (
+                  <ul style={{ listStyle: 'none', margin: '8px 0 0', padding: 0, display: 'flex', flexDirection: 'column', gap: 6, fontSize: 12, color: 'var(--text-secondary)' }}>
+                    <li style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                      <span style={{ width: 10, height: 10, borderRadius: '50%', background: 'radial-gradient(circle at 35% 30%, #BDE9F2, #2E8CA6 60%, #0E3544)' }} />Lit = completed
+                    </li>
+                    <li style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                      <span style={{ width: 10, height: 10, borderRadius: '50%', background: '#2A2D40', border: '1px solid #3D4266' }} />In shadow = locked
+                    </li>
+                    <li style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                      <span style={{ width: 10, height: 10, borderRadius: '50%', background: '#7FD6E6', boxShadow: '0 0 6px 2px rgba(255,243,201,0.6)' }} />Glowing halo = up next
+                    </li>
+                    <li style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                      <MoonIcon size={10} />Moons = stars earned
+                    </li>
+                  </ul>
+                )}
               </div>
             )}
 
-            {/* Sub-unit detail panel */}
-            {zoomedUnit && activeSubUnit && (
-              <div style={{ padding: 28, display: 'flex', flexDirection: 'column', height: '100%' }}>
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 }}>
-                  <div style={{
-                    background: activeSubUnit.type === 'boss' ? 'var(--red-dim)' : activeSubUnit.type === 'intermediate' ? 'rgba(255,107,43,0.12)' : 'var(--cyan-dim)',
-                    border: `1px solid ${typeColor(activeSubUnit.type)}`,
-                    borderRadius: 20, padding: '4px 12px', fontSize: 11,
-                    color: typeColor(activeSubUnit.type), fontFamily: 'JetBrains Mono, monospace',
-                  }}>
-                    {activeSubUnit.type === 'intermediate' ? '↗ Bridge Lesson' : '📡 Core Lesson'}
-                  </div>
-                </div>
-                <h2 style={{ fontSize: 22, fontWeight: 900, color: 'var(--text-primary)', marginBottom: 12 }}>{activeSubUnit.name}</h2>
-                <div style={{ fontSize: 13, color: 'var(--text-secondary)', lineHeight: 1.7, marginBottom: 20 }}>
-                  {activeSubUnit.type === 'intermediate'
-                    ? 'This bridge lesson appears when a concept needs reinforcement. Complete it to retry the main lesson.'
-                    : 'This lesson will guide you through the concept with an AI tutor, diagrams, and checkpoint questions.'}
-                </div>
-                <div className="glass-card" style={{ padding: 16, marginBottom: 20 }}>
-                  <div style={{ fontSize: 11, color: 'var(--text-muted)', fontFamily: 'JetBrains Mono, monospace', letterSpacing: 1, marginBottom: 12 }}>WHAT TO EXPECT</div>
-                  {[
-                    { icon: '🤖', label: 'AI Guide', desc: 'Parallax AI walks you through the concept' },
-                    { icon: '📊', label: 'Visual Diagram', desc: 'Interactive diagram to build intuition' },
-                    { icon: '✅', label: 'Checkpoint Quiz', desc: '2 questions to confirm understanding' },
-                    { icon: '⚡', label: 'XP Reward', desc: '120 XP on completion' },
-                  ].map(item => (
-                    <div key={item.label} style={{ display: 'flex', alignItems: 'flex-start', gap: 10, marginBottom: 10 }}>
-                      <span style={{ fontSize: 16, flexShrink: 0 }}>{item.icon}</span>
-                      <div>
-                        <div style={{ fontSize: 12, fontWeight: 700, color: 'var(--text-primary)' }}>{item.label}</div>
-                        <div style={{ fontSize: 11, color: 'var(--text-secondary)' }}>{item.desc}</div>
-                      </div>
-                    </div>
-                  ))}
-                </div>
-                <div style={{ marginTop: 'auto' }}>
-                  <div style={{ background: 'var(--bg-surface-hi)', border: '1px solid var(--border)', borderRadius: 4, padding: '12px 16px', marginBottom: 12, display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                    <div>
-                      <div style={{ fontSize: 10, color: 'var(--text-muted)', fontFamily: 'JetBrains Mono, monospace', letterSpacing: 1, marginBottom: 6 }}>YOUR MASTERY SCORE</div>
-                      <div style={{ height: 4, width: 160, background: 'var(--border)', borderRadius: 2 }}>
-                        <div style={{ height: '100%', width: '67%', background: 'linear-gradient(90deg, var(--cyan), var(--purple))', borderRadius: 2, boxShadow: '0 0 6px var(--cyan-glow)' }} />
-                      </div>
-                    </div>
-                    <div style={{ fontSize: 22, fontWeight: 900, color: 'var(--cyan)', fontFamily: 'JetBrains Mono, monospace' }}>67</div>
-                  </div>
-                  <button
-                    onClick={() => router.push(`/learn/${zoomedUnit}/${activeSubUnit.id}`)}
-                    disabled={activeSubUnitVisual?.state === 'locked'}
-                    style={{
-                      width: '100%', padding: '14px',
-                      background: activeSubUnitVisual?.state === 'locked' ? 'var(--border)' : typeColor(activeSubUnit.type),
-                      border: 'none', borderRadius: 4,
-                      color: activeSubUnitVisual?.state === 'locked' ? 'var(--text-muted)' : 'var(--bg-base)',
-                      fontSize: 14, fontWeight: 900, letterSpacing: 2,
-                      fontFamily: 'JetBrains Mono, monospace',
-                      cursor: activeSubUnitVisual?.state === 'locked' ? 'not-allowed' : 'pointer',
-                      boxShadow: activeSubUnitVisual?.state !== 'locked' ? `0 0 20px ${typeColor(activeSubUnit.type)}66` : 'none',
-                    }}>
-                    {activeSubUnitVisual?.state === 'locked' ? '🔒 LOCKED' : activeSubUnitVisual?.state === 'newly-unlocked' ? '🔓 START LESSON →' : 'START LESSON →'}
-                  </button>
-                </div>
-              </div>
-            )}
-
-            {/* Empty state */}
-            {((zoomedUnit && !activeSubUnit) || (!zoomedUnit && !activeUnit)) && (
-              <div style={{ flex: 1, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', color: 'var(--text-muted)', fontFamily: 'JetBrains Mono, monospace', fontSize: 12, gap: 12 }}>
-                <span style={{ fontSize: 32 }}>{zoomedUnit ? '📡' : '🌌'}</span>
-                {zoomedUnit ? '← Select a lesson node' : '← Select a unit node'}
-              </div>
-            )}
+            {/* Inner galaxy: lesson preview panel (overlays, never resizes the galaxy) */}
+            {zoomedUnitData && (() => {
+              const lid = lessonHover.active ?? lastLessonId.current
+              const lesson = zoomedUnitData.subUnits.find(l => l.id === lid)
+              return (
+                <LessonPanel
+                  open={lessonHover.active !== null}
+                  lesson={lesson}
+                  visual={lesson ? getLessonVisualState(lesson.id, userStars, lesson.state) : null}
+                  cardIdx={cardIdx}
+                  setCardIdx={setCardIdx}
+                  onEnter={() => { if (lessonHover.active !== null) lessonHover.enter(lessonHover.active) }}
+                  onLeave={lessonHover.leave}
+                  onExplore={() => lesson && openLesson(lesson.id)}
+                />
+              )
+            })()}
           </div>
+
         </div>
+
+        {/* Outer galaxy: unit popup beside the hovered node */}
+        {popupUnit && unitAnchor && (
+          <UnitPopup
+            unit={popupUnit}
+            anchor={unitAnchor}
+            state={getUnitDynState(popupUnit.id)}
+            lessonsDone={popupUnit.subUnits.filter(s => getLessonVisualState(s.id, userStars, s.state).state === 'done').length}
+            mastery={getUnitMasteryPct(popupUnit, userStars)}
+            onEnter={() => unitHover.enter(popupUnit.id)}
+            onLeave={unitHover.leave}
+          />
+        )}
       </main>
 
       {/* Boss animation keyframe */}
@@ -1064,10 +1177,19 @@ function GalaxyPageInner() {
           60% { transform: scale(1.2) rotate(10deg); opacity: 1; }
           100% { transform: scale(1) rotate(0deg); opacity: 1; }
         }
+        @keyframes popIn {
+          from { opacity: 0; transform: scale(0.94); }
+          to { opacity: 1; transform: scale(1); }
+        }
         @keyframes spiral-pulse {
           0%, 100% { stroke-opacity: 0.2; }
           50% { stroke-opacity: 1; }
         }
+        .gx-pill { transition: box-shadow 150ms ease, background 150ms ease, border-color 150ms ease; }
+        .gx-pill:hover { background: rgba(0,240,255,0.14) !important; border-color: var(--cyan) !important; box-shadow: 0 0 14px rgba(0,240,255,0.45); }
+        .gx-boss-pill { transition: opacity 150ms ease; }
+        .gx-boss-pill:hover rect { fill: rgba(255,0,68,0.4); }
+        @media (prefers-reduced-motion: reduce) { .gx-pill, .gx-boss-pill { transition: none !important; } }
         @keyframes unlock-glow {
           0%, 100% { stroke-opacity: 0.3; }
           40% { stroke-opacity: 1; }
